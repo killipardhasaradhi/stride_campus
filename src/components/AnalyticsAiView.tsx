@@ -1,17 +1,28 @@
 import React, { useState } from 'react';
-import { BarChart3, CheckCircle2, Flame, Loader2, Plus, Sparkles } from 'lucide-react';
 import {
+  Award,
+  BarChart3,
+  CheckCircle2,
+  Flame,
+  Loader2,
+  Plus,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  ChallengeParticipant,
   CheckInRecord,
   HabitDifficulty,
   HabitItem,
-  HabitMode,
   HabitScheduleType,
-  PrivacyLevel,
+  RoutineItem,
   TaskItem,
   UserProfile,
 } from '../types/platform';
 import { shiftDateKey, todayDateKey } from '../engines/trackingEngine';
-import { STUDENT_CATEGORIES } from '../lib/catalog';
+import { BADGE_CATALOG, STUDENT_CATEGORIES } from '../lib/catalog';
+import { HabitFormPayload } from './HabitsRoutinesView';
 
 interface AiRecommendation {
   title: string;
@@ -28,27 +39,20 @@ interface AnalyticsAiViewProps {
   profile: UserProfile;
   tasks: TaskItem[];
   habits: HabitItem[];
+  routines?: RoutineItem[];
+  participations?: ChallengeParticipant[];
   checkins: CheckInRecord[];
-  onAddRecommendedHabit: (payload: {
-    title: string;
-    category: string;
-    habitMode: HabitMode;
-    scheduleType: HabitScheduleType;
-    selectedDays: number[];
-    weeklyTarget: number;
-    targetValue: number;
-    unit: string;
-    minCompletion: number;
-    difficulty: HabitDifficulty;
-    privacy: PrivacyLevel;
-    stackedAfterId: string;
-  }) => Promise<void>;
+  onAddRecommendedHabit: (payload: HabitFormPayload) => Promise<void>;
 }
+
+const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
   profile,
   tasks,
   habits,
+  routines = [],
+  participations = [],
   checkins,
   onAddRecommendedHabit,
 }) => {
@@ -56,17 +60,34 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [recommendations, setRecommendations] = useState<AiRecommendation[]>([]);
+  const [trendRange, setTrendRange] = useState<'7d' | '30d'>('7d');
 
   const today = todayDateKey();
-  const last7Days = Array.from({ length: 7 }, (_, i) => shiftDateKey(today, i - 6));
+  const daysCount = trendRange === '7d' ? 7 : 30;
+  const chartDays = Array.from({ length: daysCount }, (_, i) =>
+    shiftDateKey(today, i - (daysCount - 1))
+  );
 
-  const dailySeries = last7Days.map((dk) => {
+  const dailySeries = chartDays.map((dk) => {
     const done = checkins.filter(
       (c) => c.dateKey === dk && (c.status === 'completed' || c.status === 'partial')
     ).length;
     return { dateKey: dk, count: done };
   });
   const maxDailyCount = Math.max(1, ...dailySeries.map((d) => d.count));
+
+  // Period-over-period comparison: current 7d vs previous 7d
+  const this7Keys = new Set(Array.from({ length: 7 }, (_, i) => shiftDateKey(today, -i)));
+  const prev7Keys = new Set(Array.from({ length: 7 }, (_, i) => shiftDateKey(today, -(i + 7))));
+  const this7Count = checkins.filter(
+    (c) => this7Keys.has(c.dateKey) && (c.status === 'completed' || c.status === 'partial')
+  ).length;
+  const prev7Count = checkins.filter(
+    (c) => prev7Keys.has(c.dateKey) && (c.status === 'completed' || c.status === 'partial')
+  ).length;
+  const periodDelta = this7Count - prev7Count;
+  const periodPct =
+    prev7Count > 0 ? Math.round((periodDelta / prev7Count) * 100) : this7Count > 0 ? 100 : 0;
 
   const categoryStats = STUDENT_CATEGORIES.map((cat) => {
     const catHabits = habits.filter((h) => h.category === cat);
@@ -80,11 +101,24 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
     const total = completed + missed;
     const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
     return { category: cat, habitCount: catHabits.length, completed, missed, rate };
-  }).filter((s) => s.habitCount > 0 || s.completed > 0);
+  }).filter((s) => s.habitCount > 0 || s.completed > 0 || s.missed > 0);
+
+  // Missed habit patterns by weekday
+  const weekdayMissCounts = WEEKDAY_NAMES.map((dayName, idx) => {
+    const count = checkins.filter((c) => {
+      if (c.status !== 'missed') return false;
+      const d = new Date(`${c.dateKey}T12:00:00`);
+      return d.getDay() === idx;
+    }).length;
+    return { dayName, count };
+  });
+  const worstWeekday = [...weekdayMissCounts].sort((a, b) => b.count - a.count)[0];
 
   const totalTasks = tasks.length;
   const completedTasks = tasks.filter((t) => t.status === 'completed').length;
   const taskCompletionRate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+
+  const completedChallenges = participations.filter((p) => p.completed).length;
 
   const missedCategories = categoryStats
     .filter((s) => s.missed > 0)
@@ -95,6 +129,8 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
     (c) => c.status === 'completed' || c.status === 'partial'
   ).length;
   const topHabit = [...habits].sort((a, b) => (b.currentStreak || 0) - (a.currentStreak || 0))[0];
+
+  const earnedBadges = BADGE_CATALOG.filter((b) => (profile.badges || []).includes(b.id));
 
   const handleFetchAiRecommendations = async () => {
     setAiError(null);
@@ -128,17 +164,31 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Top Insights */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-zinc-500">
-            <span className="font-medium">Total Check-Ins</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <span className="font-medium">This 7d vs Prior 7d</span>
+            {periodDelta >= 0 ? (
+              <TrendingUp className="w-4 h-4 text-emerald-600" />
+            ) : (
+              <TrendingDown className="w-4 h-4 text-amber-500" />
+            )}
           </div>
           <p className="text-2xl font-bold text-zinc-950 dark:text-white tabular-nums">
-            {totalCheckinsDone}
+            {this7Count}{' '}
+            <span
+              className={`text-xs font-mono font-semibold ${
+                periodDelta >= 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-amber-600 dark:text-amber-400'
+              }`}
+            >
+              ({periodDelta >= 0 ? '+' : ''}
+              {periodPct}%)
+            </span>
           </p>
           <p className="text-xs text-zinc-500 tabular-nums">
-            Across {habits.length} tracked habit{habits.length === 1 ? '' : 's'}
+            Prior 7 days: {prev7Count} check-ins
           </p>
         </div>
 
@@ -162,6 +212,19 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
 
         <div className="p-5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-zinc-500">
+            <span className="font-medium">Routines &amp; Challenges</span>
+            <CheckCircle2 className="w-4 h-4 text-blue-600" />
+          </div>
+          <p className="text-2xl font-bold text-zinc-950 dark:text-white tabular-nums">
+            {routines.length} · {completedChallenges}/{participations.length}
+          </p>
+          <p className="text-xs text-zinc-500 tabular-nums">
+            {totalCheckinsDone} total habit logs · {habits.length} habits
+          </p>
+        </div>
+
+        <div className="p-5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-1.5">
+          <div className="flex items-center justify-between text-xs text-zinc-500">
             <span className="font-medium">Strongest Habit</span>
             <Flame className="w-4 h-4 text-amber-500" />
           </div>
@@ -169,7 +232,9 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
             {topHabit ? topHabit.title : 'No active streak yet'}
           </p>
           <p className="text-xs text-zinc-500 tabular-nums">
-            {topHabit ? `${topHabit.currentStreak || 0} day current streak` : 'Log a check-in to begin'}
+            {topHabit
+              ? `${topHabit.currentStreak || 0}d current · ${topHabit.bestStreak || 0}d best`
+              : 'Log a check-in to begin'}
           </p>
         </div>
       </div>
@@ -177,19 +242,40 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
       {/* Charts Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <section className="lg:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-3">
             <div>
-              <h2 className="text-base font-bold text-zinc-950 dark:text-white">
-                7-Day Habit Trend
+              <h2 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-blue-600" />
+                {trendRange === '7d' ? '7-Day Habit Trend' : '30-Day Habit Trend'}
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 Completed and partial check-ins per day
               </p>
             </div>
-            <BarChart3 className="w-4 h-4 text-zinc-400 shrink-0" />
+            <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
+              {(['7d', '30d'] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setTrendRange(r)}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md ${
+                    trendRange === r
+                      ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
+                      : 'text-zinc-500'
+                  }`}
+                >
+                  {r === '7d' ? '7 Days' : '30 Days'}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <svg viewBox="0 0 420 164" className="w-full h-48" role="img" aria-label="7 day habit completion bar chart">
+          <svg
+            viewBox="0 0 420 164"
+            className="w-full h-48"
+            role="img"
+            aria-label="Habit completion bar chart"
+          >
             {[25, 60, 95, 128].map((yPos) => (
               <line
                 key={yPos}
@@ -204,8 +290,11 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
             ))}
             {dailySeries.map((pt, idx) => {
               const barHeight = Math.round((pt.count / maxDailyCount) * 100);
-              const x = 22 + idx * 56;
+              const step = 390 / daysCount;
+              const barWidth = trendRange === '7d' ? 32 : Math.max(6, Math.floor(step - 4));
+              const x = 16 + idx * step + (step - barWidth) / 2;
               const y = 128 - Math.max(4, barHeight);
+              const showLabel = trendRange === '7d' || idx % 5 === 0 || idx === daysCount - 1;
               return (
                 <g key={pt.dateKey} className="group">
                   <title>
@@ -214,45 +303,49 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
                   <rect
                     x={x}
                     y={y}
-                    width={32}
+                    width={barWidth}
                     height={Math.max(4, barHeight)}
-                    rx={5}
+                    rx={trendRange === '7d' ? 5 : 2}
                     className={
                       pt.count > 0
                         ? 'fill-blue-600 group-hover:fill-blue-700 transition-colors'
                         : 'fill-zinc-200 dark:fill-zinc-800'
                     }
                   />
-                  <text
-                    x={x + 16}
-                    y={y - 6}
-                    textAnchor="middle"
-                    className="fill-zinc-600 dark:fill-zinc-300 text-[10px] font-mono tabular-nums"
-                  >
-                    {pt.count}
-                  </text>
-                  <text
-                    x={x + 16}
-                    y={148}
-                    textAnchor="middle"
-                    className="fill-zinc-500 text-[10px] font-mono tabular-nums"
-                  >
-                    {pt.dateKey.slice(5)}
-                  </text>
+                  {trendRange === '7d' && (
+                    <text
+                      x={x + barWidth / 2}
+                      y={y - 6}
+                      textAnchor="middle"
+                      className="fill-zinc-600 dark:fill-zinc-300 text-[10px] font-mono tabular-nums"
+                    >
+                      {pt.count}
+                    </text>
+                  )}
+                  {showLabel && (
+                    <text
+                      x={x + barWidth / 2}
+                      y={148}
+                      textAnchor="middle"
+                      className="fill-zinc-500 text-[9px] font-mono tabular-nums"
+                    >
+                      {pt.dateKey.slice(5)}
+                    </text>
+                  )}
                 </g>
               );
             })}
           </svg>
         </section>
 
-        {/* Category Breakdown */}
+        {/* Category Breakdown & Missed Patterns */}
         <section className="lg:col-span-5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
           <div className="border-b border-zinc-100 dark:border-zinc-800 pb-3">
             <h2 className="text-base font-bold text-zinc-950 dark:text-white">
-              Category Breakdown
+              Category &amp; Missed Patterns
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Consistency across your habit categories
+              Consistency rates and friction days
             </p>
           </div>
           {categoryStats.length === 0 ? (
@@ -266,7 +359,8 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
                       {cat.category}
                     </span>
                     <span className="text-zinc-500 dark:text-zinc-400 tabular-nums">
-                      {cat.completed} done · {cat.missed} missed · {cat.habitCount} habit{cat.habitCount === 1 ? '' : 's'}
+                      {cat.completed} done · {cat.missed} missed · {cat.habitCount} habit
+                      {cat.habitCount === 1 ? '' : 's'}
                     </span>
                   </div>
                   <div className="h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
@@ -279,8 +373,72 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
               ))}
             </div>
           )}
+
+          <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
+            <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              Missed-Day Pattern Insight
+            </p>
+            {worstWeekday && worstWeekday.count > 0 ? (
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                Most missed check-ins occurred on{' '}
+                <strong className="text-zinc-950 dark:text-white">{worstWeekday.dayName}</strong> (
+                {worstWeekday.count} missed).
+                {missedCategories.length > 0 && (
+                  <>
+                    {' '}
+                    Highest friction category:{' '}
+                    <strong className="capitalize text-zinc-950 dark:text-white">
+                      {missedCategories[0]}
+                    </strong>
+                    .
+                  </>
+                )}
+              </p>
+            ) : (
+              <p className="text-xs text-zinc-500">
+                No missed-day pattern detected yet — keep protecting streak days with planned rest.
+              </p>
+            )}
+          </div>
         </section>
       </div>
+
+      {/* Personal Milestones Timeline */}
+      <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
+        <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
+          <div>
+            <h2 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
+              <Award className="w-4 h-4 text-emerald-600" />
+              Personal Milestones
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Earned badges, peak streak, and challenge completions
+            </p>
+          </div>
+          <span className="text-xs font-mono text-zinc-500">
+            {earnedBadges.length}/{BADGE_CATALOG.length} badges
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-2.5 text-xs">
+          <div className="px-3 py-2 rounded-lg bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800">
+            <span className="text-zinc-500">Level:</span>{' '}
+            <strong className="text-zinc-950 dark:text-white">{profile.level}</strong>
+          </div>
+          <div className="px-3 py-2 rounded-lg bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800">
+            <span className="text-zinc-500">Peak Streak:</span>{' '}
+            <strong className="text-zinc-950 dark:text-white">{profile.streakBest || 0}d</strong>
+          </div>
+          {earnedBadges.map((b) => (
+            <div
+              key={b.id}
+              className="px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-semibold"
+            >
+              {b.title}
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* Personalized Habit Suggestions */}
       <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
@@ -300,7 +458,11 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
             onClick={handleFetchAiRecommendations}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
           >
-            {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+            {aiLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5" />
+            )}
             {aiLoading ? 'Generating...' : 'Generate Suggestions'}
           </button>
         </div>
@@ -327,9 +489,7 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
           </button>
         </div>
 
-        {aiError && (
-          <p className="text-xs text-red-600 dark:text-red-400">{aiError}</p>
-        )}
+        {aiError && <p className="text-xs text-red-600 dark:text-red-400">{aiError}</p>}
 
         {recommendations.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
@@ -356,13 +516,18 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
                       title: rec.title,
                       category: rec.category,
                       habitMode: 'build',
-                      scheduleType: rec.scheduleType === 'flexible_weekly' ? 'flexible_weekly' : 'daily',
+                      scheduleType:
+                        rec.scheduleType === 'flexible_weekly' ? 'flexible_weekly' : 'daily',
                       selectedDays: [1, 3, 5],
                       weeklyTarget: 3,
+                      startDate: today,
+                      endDate: '',
                       targetValue: rec.targetValue,
                       unit: rec.unit,
                       minCompletion: rec.minCompletion,
                       difficulty: rec.difficulty,
+                      priority: 'medium',
+                      reminderTime: '',
                       privacy: 'private',
                       stackedAfterId: '',
                     })

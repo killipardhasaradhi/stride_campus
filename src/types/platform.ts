@@ -24,11 +24,24 @@ export interface SubtaskItem {
   done: boolean;
 }
 
+export interface TaskHistoryEntry {
+  at: string;
+  action: string;
+}
+
+export interface RankSnapshot {
+  dateKey: string;
+  rank: number;
+  xp: number;
+}
+
 export interface UserProfile {
   uid: string;
   username: string;
   displayName: string;
   avatarId?: string;
+  photoDataUrl?: string;
+  avatarFrame?: string;
   collegeId?: string;
   collegeName?: string;
   department?: string;
@@ -40,11 +53,14 @@ export interface UserProfile {
   showOnLeaderboard: boolean;
   role: UserRole;
   xp: number;
+  weeklyXp?: number;
+  monthlyXp?: number;
   level: number;
   coins: number;
   streakBest?: number;
   unlockedItems?: string[];
   badges?: string[];
+  rankHistory?: RankSnapshot[];
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -76,10 +92,21 @@ export interface UserPrivateInfo {
   email?: string;
   phone?: string;
   accountStatus: 'active' | 'deactivated' | 'suspended';
+  warningMessage?: string;
   accessibility?: AccessibilityPrefs;
   notificationPrefs?: NotificationPrefs;
   quietHours?: QuietHoursPrefs;
   updatedAt?: unknown;
+}
+
+export interface UserSessionItem {
+  id: string;
+  userId: string;
+  deviceLabel: string;
+  platform: string;
+  revoked: boolean;
+  lastActiveAt?: unknown;
+  createdAt?: unknown;
 }
 
 export interface TaskItem {
@@ -95,6 +122,7 @@ export interface TaskItem {
   subtasks?: SubtaskItem[];
   reminderEnabled?: boolean;
   completedAt?: string;
+  history?: TaskHistoryEntry[];
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -114,6 +142,8 @@ export interface HabitItem {
   unit: string;
   minCompletion: number;
   difficulty: HabitDifficulty;
+  priority?: TaskPriority;
+  reminderTime?: string;
   privacy: PrivacyLevel;
   status: HabitStatus;
   stackedAfterId?: string;
@@ -159,7 +189,13 @@ export interface CheckInRecord {
 export interface XpLedgerEntry {
   id: string;
   ownerId: string;
-  sourceType: 'habit_checkin' | 'task_complete' | 'streak_bonus' | 'challenge_complete' | 'quest_complete' | 'milestone';
+  sourceType:
+    | 'habit_checkin'
+    | 'task_complete'
+    | 'streak_bonus'
+    | 'challenge_complete'
+    | 'quest_complete'
+    | 'milestone';
   sourceId: string;
   xpDelta: number;
   coinsDelta: number;
@@ -187,6 +223,8 @@ export interface ChallengeItem {
   rulesSummary: string;
   collegeId?: string;
   sponsorName?: string;
+  featured?: boolean;
+  seasonTag?: string;
   status: 'active' | 'completed' | 'flagged';
   participantCount: number;
   createdAt?: unknown;
@@ -203,6 +241,18 @@ export interface ChallengeParticipant {
   completed: boolean;
   joinedAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface ChallengeInviteItem {
+  id: string;
+  challengeId: string;
+  challengeTitle: string;
+  inviteCode?: string;
+  senderId: string;
+  senderName: string;
+  recipientId: string;
+  status: 'pending' | 'accepted' | 'declined';
+  createdAt?: unknown;
 }
 
 export interface FriendshipItem {
@@ -222,6 +272,7 @@ export interface GroupItem {
   name: string;
   description?: string;
   leaderId: string;
+  moderatorIds?: string[];
   memberIds: string[];
   privacy: 'private' | 'invite_only';
   sharedGoalTitle?: string;
@@ -273,6 +324,9 @@ export interface CollegeAnnouncement {
   title: string;
   body: string;
   subCommunity?: string;
+  isEvent?: boolean;
+  eventDate?: string;
+  rsvpUserIds?: string[];
   createdAt?: unknown;
 }
 
@@ -283,6 +337,7 @@ export interface CompetitionItem {
   creatorId: string;
   collegeId?: string;
   rules: string;
+  season?: string;
   startDate?: string;
   endDate?: string;
   status: 'open' | 'active' | 'completed';
@@ -306,6 +361,10 @@ export interface VerificationSubmission {
   challengeId: string;
   challengeTitle?: string;
   evidenceNote?: string;
+  evidenceUrl?: string;
+  verifierId?: string;
+  verifierName?: string;
+  flaggedSuspicious?: boolean;
   status: 'pending' | 'approved' | 'rejected' | 'appealed';
   appealReason?: string;
   reviewedBy?: string;
@@ -322,6 +381,19 @@ export interface ReportItem {
   status: 'open' | 'reviewed' | 'resolved' | 'dismissed';
   resolutionNote?: string;
   reviewedBy?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SupportTicketItem {
+  id: string;
+  userId: string;
+  userName: string;
+  subject: string;
+  category: 'bug' | 'account' | 'challenge_fairness' | 'feedback';
+  message: string;
+  status: 'open' | 'in_review' | 'resolved';
+  adminReply?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

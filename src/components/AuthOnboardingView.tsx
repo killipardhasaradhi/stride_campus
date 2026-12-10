@@ -1,17 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Camera,
   Check,
   Eye,
   EyeOff,
   Lock,
   Shield,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { AVATAR_CATALOG } from '../lib/catalog';
+import { processAvatarImageFile } from '../lib/imageUtils';
 import { PrivacyLevel } from '../types/platform';
 import { BrandLockup, BrandLogo } from './BrandLogo';
+import { UserAvatar } from './UserAvatar';
 
 const GOAL_SUGGESTIONS = [
   'Study & Exams',
@@ -321,6 +325,8 @@ interface OnboardingViewProps {
   setObGoals: (val: string) => void;
   obAvatarId: string;
   setObAvatarId: (val: string) => void;
+  obPhotoDataUrl: string;
+  setObPhotoDataUrl: (val: string) => void;
   obPrivacy: PrivacyLevel;
   setObPrivacy: (val: PrivacyLevel) => void;
   obShowOnLeaderboard: boolean;
@@ -349,6 +355,8 @@ export function OnboardingView({
   setObGoals,
   obAvatarId,
   setObAvatarId,
+  obPhotoDataUrl,
+  setObPhotoDataUrl,
   obPrivacy,
   setObPrivacy,
   obShowOnLeaderboard,
@@ -362,6 +370,8 @@ export function OnboardingView({
 }: OnboardingViewProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [stepWarning, setStepWarning] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedAvatar =
     AVATAR_CATALOG.find((a) => a.id === obAvatarId) || AVATAR_CATALOG[0];
@@ -556,23 +566,91 @@ export function OnboardingView({
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                {/* Custom Profile Photo Upload + Preset Avatars */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                      Choose Avatar
+                      Profile Photo or Character Avatar
                     </span>
                     <span className="text-xs text-zinc-400">Can be changed anytime</span>
                   </div>
 
+                  <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/40 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <UserAvatar
+                        displayName={obDisplayName || 'Student'}
+                        avatarId={obAvatarId}
+                        photoDataUrl={obPhotoDataUrl}
+                        size="md"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-zinc-900 dark:text-white">
+                          {obPhotoDataUrl ? 'Custom profile photo ready' : 'Upload a profile photo'}
+                        </p>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          JPG, PNG, or WebP · automatically cropped &amp; compressed
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setStepWarning(null);
+                          setPhotoBusy(true);
+                          try {
+                            const dataUrl = await processAvatarImageFile(file);
+                            setObPhotoDataUrl(dataUrl);
+                          } catch (err) {
+                            setStepWarning(
+                              err instanceof Error ? err.message : 'Unable to upload photo.'
+                            );
+                          } finally {
+                            setPhotoBusy(false);
+                            e.target.value = '';
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={photoBusy}
+                        onClick={() => photoInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                      >
+                        <Camera className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <span>{photoBusy ? 'Processing...' : obPhotoDataUrl ? 'Change Photo' : 'Upload Photo'}</span>
+                      </button>
+                      {obPhotoDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setObPhotoDataUrl('')}
+                          aria-label="Remove uploaded photo"
+                          className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {AVATAR_CATALOG.map((av) => {
-                      const active = obAvatarId === av.id;
+                      const active = !obPhotoDataUrl && obAvatarId === av.id;
                       return (
                         <button
                           key={av.id}
                           type="button"
                           aria-pressed={active}
-                          onClick={() => setObAvatarId(av.id)}
+                          onClick={() => {
+                            setObAvatarId(av.id);
+                            setObPhotoDataUrl('');
+                          }}
                           className={`p-3 rounded-xl border text-left transition-all flex sm:flex-col items-center sm:items-start gap-3 sm:gap-2 ${
                             active
                               ? 'border-blue-600 bg-blue-50/60 dark:bg-blue-950/30 ring-1 ring-blue-600'
@@ -583,7 +661,6 @@ export function OnboardingView({
                             <img
                               src={av.imagePath}
                               alt={av.label}
-                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
                           </div>
@@ -831,14 +908,12 @@ export function OnboardingView({
             </div>
 
             <div className="flex items-center gap-3.5">
-              <div className="w-14 h-14 rounded-full overflow-hidden bg-zinc-200 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shrink-0">
-                <img
-                  src={selectedAvatar.imagePath}
-                  alt={selectedAvatar.label}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              </div>
+              <UserAvatar
+                displayName={obDisplayName.trim() || selectedAvatar.label}
+                avatarId={obAvatarId}
+                photoDataUrl={obPhotoDataUrl}
+                size="lg"
+              />
               <div className="min-w-0">
                 <p className="font-display text-base font-bold text-zinc-950 dark:text-white truncate">
                   {obDisplayName.trim() || 'Your Display Name'}

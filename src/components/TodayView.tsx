@@ -1,22 +1,29 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
+  BellRing,
   CalendarDays,
   CheckCircle2,
   Circle,
   Clock,
   Flame,
+  History,
   ListChecks,
   Moon,
   Plus,
   RefreshCw,
+  RotateCcw,
+  Smartphone,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {
   CheckInRecord,
   HabitItem,
+  NotificationPrefs,
   OfflineCheckInDraft,
+  QuietHoursPrefs,
   RoutineItem,
   TaskItem,
   UserProfile,
@@ -26,6 +33,7 @@ import {
   isHabitScheduledOnDate,
   isTaskOverdue,
   isWithinYesterdayGracePeriod,
+  shiftDateKey,
   todayDateKey,
   yesterdayDateKey,
 } from '../engines/trackingEngine';
@@ -46,11 +54,23 @@ interface TodayViewProps {
   offlineQueue: OfflineCheckInDraft[];
   isOnline: boolean;
   joinedChallengesCount: number;
+  notificationPrefs?: NotificationPrefs;
+  quietHours?: QuietHoursPrefs;
   onToggleTask: (task: TaskItem) => Promise<void>;
   onLogHabit: (habit: HabitItem, value: number, dateKey: string, isRest?: boolean) => Promise<void>;
   onRunRoutine: (routine: RoutineItem) => Promise<void>;
   onSyncOfflineQueue: () => Promise<void>;
   onNavigate: (tab: string) => void;
+}
+
+function isNowInQuietHours(quiet?: QuietHoursPrefs): boolean {
+  if (!quiet?.enabled) return false;
+  const now = new Date();
+  const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  if (quiet.startHour <= quiet.endHour) {
+    return hhmm >= quiet.startHour && hhmm <= quiet.endHour;
+  }
+  return hhmm >= quiet.startHour || hhmm <= quiet.endHour;
 }
 
 export const TodayView: React.FC<TodayViewProps> = ({
@@ -63,6 +83,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
   offlineQueue,
   isOnline,
   joinedChallengesCount,
+  notificationPrefs,
+  quietHours,
   onToggleTask,
   onLogHabit,
   onRunRoutine,
@@ -75,6 +97,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const [selectedDateKey, setSelectedDateKey] = useState<string>(today);
   const [logInputs, setLogInputs] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [historyHabit, setHistoryHabit] = useState<{ habit: HabitItem; record: CheckInRecord } | null>(
+    null
+  );
+  const [showWidgetPreview, setShowWidgetPreview] = useState(false);
 
   const scheduledHabits = habits.filter((h) => isHabitScheduledOnDate(h, selectedDateKey));
   const pendingTasksToday = tasks.filter(
@@ -95,6 +121,45 @@ export const TodayView: React.FC<TodayViewProps> = ({
     const rec = checkinByHabit.get(h.id);
     return rec && (rec.status === 'completed' || rec.status === 'partial');
   }).length;
+
+  // Missed-day recovery check for recent 2 days (TRK-13)
+  const recoverableMissedCount = useMemo(() => {
+    const twoDays = [yesterday, shiftDateKey(today, -2)];
+    let count = 0;
+    for (const h of habits) {
+      if (h.status !== 'active') continue;
+      for (const dk of twoDays) {
+        if (!isHabitScheduledOnDate(h, dk)) continue;
+        const rec = checkins.find((c) => c.habitId === h.id && c.dateKey === dk);
+        if (!rec || rec.status === 'missed') {
+          count += 1;
+          break;
+        }
+      }
+    }
+    return count;
+  }, [habits, checkins, today, yesterday]);
+
+  // Scheduled reminder strip (NOT-01..06 respecting quietHours)
+  const inQuietHours = isNowInQuietHours(quietHours);
+  const activeReminders = useMemo(() => {
+    if (inQuietHours) return [];
+    const items: string[] = [];
+    if (notificationPrefs?.habitReminders !== false) {
+      const pendingScheduled = scheduledHabits.filter((h) => !checkinByHabit.has(h.id));
+      pendingScheduled
+        .filter((h) => h.reminderTime)
+        .slice(0, 2)
+        .forEach((h) => items.push(`${h.title} (${h.reminderTime})`));
+    }
+    if (notificationPrefs?.taskDeadlines !== false) {
+      pendingTasksToday
+        .filter((t) => t.reminderEnabled && t.dueTime)
+        .slice(0, 2)
+        .forEach((t) => items.push(`Task: ${t.title} (${t.dueTime})`));
+    }
+    return items;
+  }, [inQuietHours, notificationPrefs, scheduledHabits, pendingTasksToday, checkinByHabit]);
 
   const dailyXp = getDailyXpEarned(xpLedger, today);
   const dailyXpPct = Math.min(100, Math.round((dailyXp / DAILY_XP_CAP) * 100));
@@ -146,6 +211,25 @@ export const TodayView: React.FC<TodayViewProps> = ({
         </div>
       )}
 
+      {/* Scheduled Reminders Strip (respects Quiet Hours) */}
+      {activeReminders.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/25 text-xs text-blue-900 dark:text-blue-200">
+          <div className="flex items-center gap-2 min-w-0">
+            <BellRing className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span className="truncate">
+              <strong>Upcoming reminders:</strong> {activeReminders.join(' · ')}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('notifications')}
+            className="font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
+          >
+            Preferences
+          </button>
+        </div>
+      )}
+
       {/* Top Quick Bar */}
       <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -158,35 +242,46 @@ export const TodayView: React.FC<TodayViewProps> = ({
             <span>Welcome back, {profile.displayName.split(' ')[0]}</span>
           </div>
 
-          {graceActive && (
-            <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setSelectedDateKey(today)}
-                className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  selectedDateKey === today
-                    ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200'
-                }`}
-              >
-                Today
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedDateKey(yesterday)}
-                className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  selectedDateKey === yesterday
-                    ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200'
-                }`}
-              >
-                Yesterday
-              </button>
-            </div>
-          )}
+          <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setSelectedDateKey(today)}
+              className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                selectedDateKey === today
+                  ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200'
+              }`}
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedDateKey(yesterday)}
+              title={
+                graceActive
+                  ? 'Grace period active'
+                  : 'Yesterday missed-day recovery'
+              }
+              className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                selectedDateKey === yesterday
+                  ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200'
+              }`}
+            >
+              Yesterday {graceActive ? '(Grace)' : '(Recover)'}
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowWidgetPreview((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Smartphone className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            Quick Widget
+          </button>
           <button
             type="button"
             onClick={() => onNavigate('challenges')}
@@ -213,6 +308,45 @@ export const TodayView: React.FC<TodayViewProps> = ({
         </div>
       </div>
 
+      {/* INT-02: Compact Quick-Glance Widget Preview Card */}
+      {showWidgetPreview && (
+        <div className="bg-white dark:bg-zinc-900 border border-blue-200 dark:border-blue-900/70 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <p className="text-xs font-bold text-zinc-950 dark:text-white inline-flex items-center gap-1.5">
+              <Smartphone className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              Quick-Glance Summary Card ({selectedDateKey})
+            </p>
+            <p className="text-xs text-zinc-600 dark:text-zinc-300 tabular-nums">
+              {completedHabitsCount}/{scheduledHabits.length} habits · {pendingTasksToday.length}{' '}
+              tasks due · {dailyXp}/{DAILY_XP_CAP} daily XP · {profile.streakBest || 0}d best streak
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {scheduledHabits
+              .filter((h) => !checkinByHabit.has(h.id))
+              .slice(0, 2)
+              .map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => handleQuickLog(h, false)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                >
+                  Quick Complete: {h.title.slice(0, 18)}
+                </button>
+              ))}
+            <button
+              type="button"
+              onClick={() => setShowWidgetPreview(false)}
+              className="p-1.5 rounded-lg text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              aria-label="Close widget view"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-4 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between gap-3">
@@ -230,7 +364,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
               />
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
-              {completionPct}% completed today
+              {completionPct}% completed ({selectedDateKey})
             </p>
           </div>
         </div>
@@ -284,13 +418,18 @@ export const TodayView: React.FC<TodayViewProps> = ({
             </p>
           </div>
           <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
-            <span>Rewards balance</span>
+            <span>
+              {recoverableMissedCount > 0
+                ? `${recoverableMissedCount} recent gap(s)`
+                : 'Rewards balance'}
+            </span>
             <button
               type="button"
-              onClick={() => onNavigate('rewards')}
+              onClick={() => onNavigate(recoverableMissedCount > 0 ? 'habits' : 'rewards')}
               className="text-blue-600 dark:text-blue-400 font-semibold hover:underline inline-flex items-center gap-0.5 whitespace-nowrap"
             >
-              Rewards <ArrowRight className="w-3 h-3" />
+              {recoverableMissedCount > 0 ? 'Recover' : 'Rewards'}{' '}
+              <ArrowRight className="w-3 h-3" />
             </button>
           </div>
         </div>
@@ -303,7 +442,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 dark:border-zinc-800 pb-3.5">
             <div>
               <h2 className="text-base font-bold text-zinc-950 dark:text-white">
-                Today&apos;s Habits
+                {selectedDateKey === yesterday ? "Yesterday's Habits (Recovery)" : "Today's Habits"}
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 Log your progress or take a planned rest day
@@ -371,6 +510,16 @@ export const TodayView: React.FC<TodayViewProps> = ({
                               Rest Day
                             </span>
                           )}
+                          {rec?.editHistory && rec.editHistory.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setHistoryHabit({ habit, record: rec })}
+                              className="text-[11px] font-medium text-zinc-500 hover:text-blue-600 inline-flex items-center gap-1"
+                            >
+                              <History className="w-3 h-3" />
+                              Edited ({rec.editHistory.length})
+                            </button>
+                          )}
                         </div>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
                           <span className="capitalize">{habit.category}</span>
@@ -413,9 +562,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
                           type="button"
                           disabled={busyId === habit.id}
                           onClick={() => handleQuickLog(habit, false)}
-                          className="px-3.5 py-1.5 min-h-[34px] text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                          className="px-3.5 py-1.5 min-h-[34px] text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1"
                         >
-                          {rec ? 'Update' : 'Check In'}
+                          {selectedDateKey === yesterday && !rec && <RotateCcw className="w-3 h-3" />}
+                          {rec ? 'Update' : selectedDateKey === yesterday ? 'Recover' : 'Check In'}
                         </button>
 
                         <button
@@ -508,7 +658,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
                           {task.dueDate && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span>Due {task.dueDate}</span>
+                              <span>
+                                Due {task.dueDate}
+                                {task.dueTime ? ` ${task.dueTime}` : ''}
+                              </span>
                             </>
                           )}
                           {overdue && (
@@ -628,6 +781,45 @@ export const TodayView: React.FC<TodayViewProps> = ({
           </section>
         </div>
       </div>
+
+      {/* Check-in Edit History Modal */}
+      {historyHabit && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-w-md w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+                  Edit History: {historyHabit.habit.title}
+                </h3>
+                <p className="text-xs text-zinc-500 font-mono">{historyHabit.record.dateKey}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryHabit(null)}
+                className="p-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs max-h-60 overflow-y-auto">
+              {(historyHabit.record.editHistory || []).map((ed, idx) => (
+                <div key={idx} className="py-2 flex items-center justify-between gap-2">
+                  <span className="text-zinc-800 dark:text-zinc-200">
+                    {ed.prevValue} ({ed.prevStatus}) → {ed.newValue} ({ed.newStatus})
+                  </span>
+                  <span className="font-mono text-[11px] text-zinc-400">
+                    {ed.editedAt.slice(0, 16).replace('T', ' ')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

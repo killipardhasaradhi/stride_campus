@@ -1,14 +1,24 @@
 import React, { useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import {
+  AlertTriangle,
+  Flag,
+  HelpCircle,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
 import {
   AuditLogItem,
+  ChallengeItem,
   CollegeItem,
   OrganiserRequestItem,
   RedemptionItem,
   ReportItem,
   RewardItem,
+  SupportTicketItem,
+  UserProfile,
   VerificationSubmission,
 } from '../types/platform';
+import { UserAvatar } from './UserAvatar';
 
 interface AdminModerationViewProps {
   colleges: CollegeItem[];
@@ -17,10 +27,20 @@ interface AdminModerationViewProps {
   submissions: VerificationSubmission[];
   redemptions: RedemptionItem[];
   auditLogs: AuditLogItem[];
+  allUsers?: UserProfile[];
+  challenges?: ChallengeItem[];
+  supportTickets?: SupportTicketItem[];
   onVerifyCollege: (college: CollegeItem, verified: boolean) => Promise<void>;
   onReviewOrganiser: (req: OrganiserRequestItem, status: 'approved' | 'rejected') => Promise<void>;
-  onResolveReport: (rep: ReportItem, status: 'resolved' | 'dismissed', note: string) => Promise<void>;
-  onReviewSubmission: (sub: VerificationSubmission, status: 'approved' | 'rejected') => Promise<void>;
+  onResolveReport: (
+    rep: ReportItem,
+    status: 'resolved' | 'dismissed',
+    note: string
+  ) => Promise<void>;
+  onReviewSubmission: (
+    sub: VerificationSubmission,
+    status: 'approved' | 'rejected'
+  ) => Promise<void>;
   onFulfilRedemption: (rd: RedemptionItem) => Promise<void>;
   onCreateReward: (payload: {
     title: string;
@@ -29,7 +49,19 @@ interface AdminModerationViewProps {
     costCoins: number;
     sponsorName: string;
     fulfilmentConfirmed: boolean;
+    expiresAt?: string;
   }) => Promise<void>;
+  onWarnOrSuspendUser?: (
+    targetUser: UserProfile,
+    action: 'warn' | 'suspend' | 'activate',
+    warningMessage: string
+  ) => Promise<void>;
+  onFlagChallenge?: (ch: ChallengeItem, flagged: boolean) => Promise<void>;
+  onReplySupportTicket?: (
+    ticket: SupportTicketItem,
+    status: SupportTicketItem['status'],
+    reply: string
+  ) => Promise<void>;
 }
 
 export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
@@ -39,26 +71,43 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
   submissions,
   redemptions,
   auditLogs,
+  allUsers = [],
+  challenges = [],
+  supportTickets = [],
   onVerifyCollege,
   onReviewOrganiser,
   onResolveReport,
   onReviewSubmission,
   onFulfilRedemption,
   onCreateReward,
+  onWarnOrSuspendUser,
+  onFlagChallenge,
+  onReplySupportTicket,
 }) => {
   const [rwTitle, setRwTitle] = useState('');
   const [rwDesc, setRwDesc] = useState('');
   const [rwType, setRwType] = useState<RewardItem['type']>('virtual_item');
   const [rwCost, setRwCost] = useState(50);
   const [rwSponsor, setRwSponsor] = useState('');
+  const [rwExpiresAt, setRwExpiresAt] = useState('');
   const [rwConfirmed, setRwConfirmed] = useState(true);
+
+  const [warnTexts, setWarnTexts] = useState<Record<string, string>>({});
+  const [ticketReplies, setTicketReplies] = useState<Record<string, string>>({});
+  const [ticketFilter, setTicketFilter] = useState<'open' | 'all'>('open');
 
   const pendingOrganisers = organiserRequests.filter((r) => r.status === 'pending').length;
   const openReports = reports.filter((r) => r.status === 'open').length;
   const pendingSubmissions = submissions.filter(
     (s) => s.status === 'pending' || s.status === 'appealed'
   ).length;
+  const suspiciousCount = submissions.filter((s) => s.flaggedSuspicious).length;
+  const openTicketsCount = supportTickets.filter((t) => t.status !== 'resolved').length;
   const pendingFulfilments = redemptions.filter((r) => r.fulfilmentStatus !== 'fulfilled').length;
+
+  const visibleTickets = supportTickets.filter((t) =>
+    ticketFilter === 'open' ? t.status !== 'resolved' : true
+  );
 
   return (
     <div className="space-y-5">
@@ -70,13 +119,16 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
               Administration &amp; Moderation Console
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Restricted to verified platform admin (pardhukilli273@gmail.com).
+              Restricted strictly to verified platform administrator (pardhukilli273@gmail.com).
             </p>
           </div>
+          <span className="text-xs font-mono text-zinc-500">
+            {allUsers.length} users · {challenges.length} challenges
+          </span>
         </div>
 
         {/* Queue Summary KPI Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-zinc-100 dark:border-zinc-800">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 pt-4 border-t border-zinc-100 dark:border-zinc-800">
           <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800">
             <p className="text-xs text-zinc-500">Pending Organisers</p>
             <p className="text-xl font-bold text-zinc-950 dark:text-white tabular-nums mt-0.5">
@@ -90,9 +142,18 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
             </p>
           </div>
           <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800">
-            <p className="text-xs text-zinc-500">Submissions Queue</p>
+            <p className="text-xs text-zinc-500">Verification Queue</p>
             <p className="text-xl font-bold text-zinc-950 dark:text-white tabular-nums mt-0.5">
               {pendingSubmissions}
+              {suspiciousCount > 0 && (
+                <span className="text-xs text-red-600 ml-1.5">({suspiciousCount} flagged)</span>
+              )}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800">
+            <p className="text-xs text-zinc-500">Support Tickets</p>
+            <p className="text-xl font-bold text-zinc-950 dark:text-white tabular-nums mt-0.5">
+              {openTicketsCount}
             </p>
           </div>
           <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800">
@@ -105,6 +166,173 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+        {/* User Management (ADM-02) */}
+        <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
+            <h3 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
+              <Users className="w-4 h-4 text-blue-600" />
+              User Moderation ({allUsers.length})
+            </h3>
+          </div>
+          {allUsers.length === 0 ? (
+            <p className="text-xs text-zinc-500 py-3">No registered student records loaded.</p>
+          ) : (
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 max-h-80 overflow-y-auto">
+              {allUsers.map((u) => (
+                <div key={u.uid} className="py-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <UserAvatar
+                        displayName={u.displayName}
+                        avatarId={u.avatarId}
+                        photoDataUrl={u.photoDataUrl}
+                        avatarFrame={u.avatarFrame}
+                        size="xs"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-zinc-950 dark:text-white truncate">
+                          {u.displayName}{' '}
+                          <span className="font-normal text-zinc-400">@{u.username}</span>
+                        </p>
+                        <p className="text-zinc-500 tabular-nums">
+                          Role: {u.role} · Lv {u.level} · {u.xp} XP
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  {onWarnOrSuspendUser && u.role !== 'admin' && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={warnTexts[u.uid] || ''}
+                        onChange={(e) =>
+                          setWarnTexts((prev) => ({ ...prev, [u.uid]: e.target.value }))
+                        }
+                        placeholder="Warning / moderation notice..."
+                        className="flex-1 min-w-[150px] px-2.5 py-1 text-xs rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const msg =
+                            (warnTexts[u.uid] || '').trim() ||
+                            'Please follow fair-play challenge & community guidelines.';
+                          await onWarnOrSuspendUser(u, 'warn', msg);
+                          setWarnTexts((prev) => ({ ...prev, [u.uid]: '' }));
+                        }}
+                        className="px-2.5 py-1 rounded-md border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-semibold"
+                      >
+                        Warn
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const msg =
+                            (warnTexts[u.uid] || '').trim() ||
+                            'Account suspended due to policy review.';
+                          await onWarnOrSuspendUser(u, 'suspend', msg);
+                          setWarnTexts((prev) => ({ ...prev, [u.uid]: '' }));
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-red-600 text-white font-semibold"
+                      >
+                        Suspend
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onWarnOrSuspendUser(u, 'activate', '')}
+                        className="px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-700"
+                      >
+                        Restore
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Support Tickets Inbox */}
+        <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
+            <h3 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
+              <HelpCircle className="w-4 h-4 text-blue-600" />
+              Help &amp; Support Inbox
+            </h3>
+            <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-xs">
+              <button
+                type="button"
+                onClick={() => setTicketFilter('open')}
+                className={`px-2 py-0.5 rounded font-semibold ${
+                  ticketFilter === 'open'
+                    ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white'
+                    : 'text-zinc-500'
+                }`}
+              >
+                Open ({openTicketsCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTicketFilter('all')}
+                className={`px-2 py-0.5 rounded font-semibold ${
+                  ticketFilter === 'all'
+                    ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white'
+                    : 'text-zinc-500'
+                }`}
+              >
+                All ({supportTickets.length})
+              </button>
+            </div>
+          </div>
+
+          {visibleTickets.length === 0 ? (
+            <p className="text-xs text-zinc-500 py-3">No support tickets in this queue.</p>
+          ) : (
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 max-h-80 overflow-y-auto">
+              {visibleTickets.map((t) => (
+                <div key={t.id} className="py-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-zinc-950 dark:text-white">
+                      [{t.category.replace('_', ' ')}] {t.subject}
+                    </span>
+                    <span className="capitalize font-mono text-zinc-500">{t.status}</span>
+                  </div>
+                  <p className="text-zinc-600 dark:text-zinc-300">
+                    From {t.userName}: {t.message}
+                  </p>
+                  {t.status !== 'resolved' && onReplySupportTicket && (
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={ticketReplies[t.id] || ''}
+                        onChange={(e) =>
+                          setTicketReplies((p) => ({ ...p, [t.id]: e.target.value }))
+                        }
+                        placeholder="Write resolution reply..."
+                        className="flex-1 px-2.5 py-1 text-xs rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onReplySupportTicket(
+                            t,
+                            'resolved',
+                            (ticketReplies[t.id] || '').trim() || 'Resolved by platform admin.'
+                          );
+                          setTicketReplies((p) => ({ ...p, [t.id]: '' }));
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-blue-600 text-white font-semibold"
+                      >
+                        Resolve
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         {/* College Verification & Organiser Approval */}
         <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
           <h3 className="text-base font-bold text-zinc-950 dark:text-white border-b border-zinc-100 dark:border-zinc-800 pb-3">
@@ -184,15 +412,46 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
           </div>
         </section>
 
-        {/* Reports & Verification Appeals */}
+        {/* Reports, Challenge Moderation & Verification Appeals */}
         <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
           <h3 className="text-base font-bold text-zinc-950 dark:text-white border-b border-zinc-100 dark:border-zinc-800 pb-3">
-            Reports, Submissions &amp; Appeals
+            Reports, Challenges &amp; Verification Queue
           </h3>
+
+          {challenges.length > 0 && onFlagChallenge && (
+            <div className="space-y-2 pb-3 border-b border-zinc-100 dark:border-zinc-800">
+              <p className="text-xs font-semibold text-zinc-500 inline-flex items-center gap-1.5">
+                <Flag className="w-3.5 h-3.5" />
+                Challenge Moderation ({challenges.length})
+              </p>
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800 max-h-40 overflow-y-auto">
+                {challenges.slice(0, 12).map((ch) => (
+                  <div key={ch.id} className="py-2 flex items-center justify-between text-xs gap-2">
+                    <span className="truncate font-medium text-zinc-800 dark:text-zinc-200">
+                      {ch.title}{' '}
+                      <span className="text-zinc-400">({ch.status})</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onFlagChallenge(ch, ch.status !== 'flagged')}
+                      className={`px-2 py-0.5 rounded font-semibold shrink-0 ${
+                        ch.status === 'flagged'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-red-50 text-red-700 border border-red-200'
+                      }`}
+                    >
+                      {ch.status === 'flagged' ? 'Unflag' : 'Flag'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {reports.length === 0 && submissions.length === 0 ? (
             <p className="text-xs text-zinc-500 py-4">No open reports or verification submissions.</p>
           ) : (
-            <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 max-h-72 overflow-y-auto">
               {reports.map((rep) => (
                 <div key={rep.id} className="flex items-center justify-between text-xs py-2.5 gap-3">
                   <div>
@@ -223,11 +482,17 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
               ))}
               {submissions.map((sub) => (
                 <div key={sub.id} className="flex items-center justify-between text-xs py-2.5 gap-3">
-                  <div>
-                    <p className="font-semibold text-zinc-950 dark:text-white">
-                      Submission ({sub.challengeTitle || sub.challengeId}): {sub.evidenceNote || 'No note'}
+                  <div className="space-y-0.5">
+                    <p className="font-semibold text-zinc-950 dark:text-white inline-flex items-center gap-1.5">
+                      Submission ({sub.challengeTitle || sub.challengeId}):{' '}
+                      {sub.evidenceNote || 'No note'}
+                      {sub.flaggedSuspicious && (
+                        <span title="Flagged for suspicious rapid logging" className="inline-flex">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        </span>
+                      )}
                     </p>
-                    <p className="text-zinc-500 capitalize mt-0.5">
+                    <p className="text-zinc-500 capitalize">
                       Status: {sub.status}
                       {sub.appealReason ? ` · Appeal: ${sub.appealReason}` : ''}
                     </p>
@@ -272,9 +537,11 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
                 costCoins: rwCost,
                 sponsorName: rwSponsor.trim(),
                 fulfilmentConfirmed: rwConfirmed,
+                expiresAt: rwExpiresAt || undefined,
               });
               setRwTitle('');
               setRwDesc('');
+              setRwExpiresAt('');
             }}
             className="grid grid-cols-1 sm:grid-cols-2 gap-3"
           >
@@ -315,8 +582,17 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
               value={rwDesc}
               onChange={(e) => setRwDesc(e.target.value)}
               placeholder="Reward description"
-              className="sm:col-span-2 px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+              className="px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
             />
+            <div>
+              <input
+                type="date"
+                value={rwExpiresAt}
+                onChange={(e) => setRwExpiresAt(e.target.value)}
+                aria-label="Reward expiration date"
+                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+              />
+            </div>
             <div className="sm:col-span-2 flex items-center justify-between gap-2 py-1">
               <span className="text-xs text-zinc-600 dark:text-zinc-300">
                 Fulfilment arrangement confirmed
@@ -353,7 +629,9 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
                 .filter((r) => r.fulfilmentStatus !== 'fulfilled')
                 .map((rd) => (
                   <div key={rd.id} className="flex items-center justify-between text-xs py-1">
-                    <span className="font-medium text-zinc-800 dark:text-zinc-200">{rd.rewardTitle}</span>
+                    <span className="font-medium text-zinc-800 dark:text-zinc-200">
+                      {rd.rewardTitle}
+                    </span>
                     <button
                       type="button"
                       onClick={() => onFulfilRedemption(rd)}

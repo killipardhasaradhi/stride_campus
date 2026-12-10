@@ -1,3 +1,7 @@
+import athleteFalconImg from '../assets/images/avatar_athlete_falcon_1796867488726.jpg';
+import coderFoxImg from '../assets/images/avatar_coder_fox_1796867488358.jpg';
+import scholarOwlImg from '../assets/images/avatar_scholar_owl_1796867488564.jpg';
+import masterCrestImg from '../assets/images/badge_master_crest_1796867489277.jpg';
 import { HabitDifficulty, HabitMode, HabitScheduleType } from '../types/platform';
 
 export interface AvatarOption {
@@ -11,24 +15,112 @@ export const AVATAR_CATALOG: AvatarOption[] = [
   {
     id: 'scholar_owl',
     label: 'Scholar Owl',
-    imagePath: '/src/assets/images/avatar_scholar_owl_1796867488564.jpg',
+    imagePath: scholarOwlImg,
     roleTitle: 'Deep Focus & Study',
   },
   {
     id: 'coder_fox',
     label: 'Coder Fox',
-    imagePath: '/src/assets/images/avatar_coder_fox_1796867488358.jpg',
+    imagePath: coderFoxImg,
     roleTitle: 'Algorithms & Projects',
   },
   {
     id: 'athlete_falcon',
     label: 'Athlete Falcon',
-    imagePath: '/src/assets/images/avatar_athlete_falcon_1796867488726.jpg',
+    imagePath: athleteFalconImg,
     roleTitle: 'Fitness & Momentum',
   },
 ];
 
-export const MASTER_CREST_IMAGE = '/src/assets/images/badge_master_crest_1796867489277.jpg';
+export const MASTER_CREST_IMAGE = masterCrestImg;
+
+export interface AvatarFrameOption {
+  id: string;
+  label: string;
+  ringClass: string;
+  unlockHint: string;
+  minLevel: number;
+  minStreak?: number;
+  rewardId?: string;
+}
+
+export const AVATAR_FRAMES: AvatarFrameOption[] = [
+  {
+    id: 'none',
+    label: 'Classic Clean',
+    ringClass: 'ring-1 ring-zinc-200 dark:ring-zinc-700',
+    unlockHint: 'Default frame',
+    minLevel: 1,
+  },
+  {
+    id: 'cobalt',
+    label: 'Cobalt Focus',
+    ringClass: 'ring-2 ring-blue-600 ring-offset-2 ring-offset-white dark:ring-offset-zinc-900',
+    unlockHint: 'Reach Level 2',
+    minLevel: 2,
+  },
+  {
+    id: 'emerald',
+    label: 'Emerald Streak Aura',
+    ringClass: 'ring-2 ring-emerald-500 ring-offset-2 ring-offset-white dark:ring-offset-zinc-900',
+    unlockHint: 'Reach 7-day best streak or Level 3',
+    minLevel: 3,
+    minStreak: 7,
+  },
+  {
+    id: 'gold_crest',
+    label: 'Golden Vanguard',
+    ringClass: 'ring-2 ring-amber-500 ring-offset-2 ring-offset-white dark:ring-offset-zinc-900',
+    unlockHint: 'Reach Level 5 or unlock in Rewards',
+    minLevel: 5,
+    rewardId: 'rw_avatar_theme_indigo',
+  },
+];
+
+export function isAvatarFrameUnlocked(
+  frame: AvatarFrameOption,
+  level: number,
+  streakBest: number,
+  unlockedItems: string[] = []
+): boolean {
+  if (level >= frame.minLevel) return true;
+  if (frame.minStreak && streakBest >= frame.minStreak) return true;
+  if (frame.rewardId && unlockedItems.includes(frame.rewardId)) return true;
+  return false;
+}
+
+export function getPlayerCharacterTier(level: number, streakBest: number): {
+  rank: string;
+  subtitle: string;
+  nextRank: string;
+} {
+  if (level >= 10 || streakBest >= 21) {
+    return {
+      rank: 'Grandmaster Sentinel',
+      subtitle: 'Top consistency tier unlocked across study & campus leagues',
+      nextRank: 'Maximum Character Tier Reached',
+    };
+  }
+  if (level >= 5 || streakBest >= 10) {
+    return {
+      rank: 'Discipline Vanguard',
+      subtitle: 'Sustained habits and competitive challenge momentum',
+      nextRank: 'Level 10 or 21-day best streak for Grandmaster Sentinel',
+    };
+  }
+  if (level >= 2 || streakBest >= 3) {
+    return {
+      rank: 'Campus Scholar',
+      subtitle: 'Active daily check-ins and reliable routine execution',
+      nextRank: 'Level 5 or 10-day best streak for Discipline Vanguard',
+    };
+  }
+  return {
+    rank: 'Novice Strider',
+    subtitle: 'Starting your first habit loops and daily study targets',
+    nextRank: 'Level 2 or 3-day best streak for Campus Scholar',
+  };
+}
 
 export interface HabitTemplate {
   id: string;
@@ -142,14 +234,18 @@ export interface BadgeDefinition {
   title: string;
   criteria: string;
   xpBonus: number;
+  category: 'milestone' | 'seasonal';
 }
 
 export const BADGE_CATALOG: BadgeDefinition[] = [
-  { id: 'first_step', title: 'First Check-In', criteria: 'Complete your first daily habit check-in.', xpBonus: 25 },
-  { id: 'task_finisher', title: 'Task Finisher', criteria: 'Complete at least 3 one-time tasks.', xpBonus: 30 },
-  { id: 'routine_builder', title: 'Routine Architect', criteria: 'Create and run an ordered habit routine.', xpBonus: 35 },
-  { id: 'streak_7', title: '7-Day Consistency', criteria: 'Reach a 7-day streak on any recurring habit.', xpBonus: 60 },
-  { id: 'challenge_runner', title: 'Challenge Explorer', criteria: 'Join and log progress in a platform or student challenge.', xpBonus: 40 },
+  { id: 'first_step', title: 'First Check-In', criteria: 'Complete your first daily habit check-in.', xpBonus: 25, category: 'milestone' },
+  { id: 'task_finisher', title: 'Task Finisher', criteria: 'Complete at least 3 one-time tasks.', xpBonus: 30, category: 'milestone' },
+  { id: 'routine_builder', title: 'Routine Architect', criteria: 'Create and run an ordered habit routine.', xpBonus: 35, category: 'milestone' },
+  { id: 'streak_7', title: '7-Day Consistency', criteria: 'Reach a 7-day streak on any recurring habit.', xpBonus: 60, category: 'milestone' },
+  { id: 'streak_30', title: '30-Day Mastery', criteria: 'Reach a 30-day best streak across any habit.', xpBonus: 120, category: 'milestone' },
+  { id: 'challenge_runner', title: 'Challenge Explorer', criteria: 'Join and log progress in a platform or student challenge.', xpBonus: 40, category: 'milestone' },
+  { id: 'challenge_finisher', title: 'Challenge Finisher', criteria: 'Complete a challenge target to earn a completion certificate.', xpBonus: 80, category: 'seasonal' },
+  { id: 'season_spring', title: 'Campus Season Contender', criteria: 'Earn 300+ verified XP during an active campus season.', xpBonus: 70, category: 'seasonal' },
 ];
 
 export interface QuestDefinition {

@@ -105,6 +105,8 @@ export async function awardActivityXpOnce(params: {
 
     await updateDoc(doc(db, 'users', uid), {
       xp: increment(xpDelta),
+      weeklyXp: increment(xpDelta),
+      monthlyXp: increment(xpDelta),
       coins: increment(coinsDelta),
       level: nextLevel,
       updatedAt: serverTimestamp(),

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   User as FirebaseUser,
   createUserWithEmailAndPassword,
+  deleteUser,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -54,26 +55,25 @@ import {
   OperationType,
   testConnection,
 } from './lib/firebase';
-import { AVATAR_CATALOG, BADGE_CATALOG } from './lib/catalog';
+import { BADGE_CATALOG, QuestDefinition } from './lib/catalog';
 import {
   AccessibilityPrefs,
   AuditLogItem,
   ChallengeCreatorRole,
+  ChallengeInviteItem,
   ChallengeItem,
   ChallengeParticipant,
   CheckInEditRecord,
   CheckInRecord,
   CollegeAnnouncement,
   CollegeItem,
+  CompetitionEntryItem,
   CompetitionItem,
   CompetitionScope,
   FriendshipItem,
   GroupItem,
   GroupPostItem,
-  HabitDifficulty,
   HabitItem,
-  HabitMode,
-  HabitScheduleType,
   NotificationItem,
   NotificationPrefs,
   OfflineCheckInDraft,
@@ -85,11 +85,13 @@ import {
   RewardItem,
   RoutineItem,
   SubtaskItem,
+  SupportTicketItem,
   TaskItem,
   TaskPriority,
   TaskStatus,
   UserPrivateInfo,
   UserProfile,
+  UserSessionItem,
   VerificationSubmission,
   VerificationType,
   XpLedgerEntry,
@@ -113,7 +115,7 @@ import {
 } from './engines/gamificationEngine';
 import { TodayView } from './components/TodayView';
 import { TasksView } from './components/TasksView';
-import { HabitsRoutinesView } from './components/HabitsRoutinesView';
+import { HabitFormPayload, HabitsRoutinesView } from './components/HabitsRoutinesView';
 import { ChallengesView } from './components/ChallengesView';
 import { SocialGroupsView } from './components/SocialGroupsView';
 import { CampusLeaguesView } from './components/CampusLeaguesView';
@@ -123,6 +125,7 @@ import { AccountNotificationsView } from './components/AccountNotificationsView'
 import { AdminModerationView } from './components/AdminModerationView';
 import { OnboardingView, SignInView } from './components/AuthOnboardingView';
 import { BrandLockup, BrandLogo } from './components/BrandLogo';
+import { UserAvatar } from './components/UserAvatar';
 
 type NavTab =
   | 'today'
@@ -178,14 +181,33 @@ export default function App() {
   const [redemptions, setRedemptions] = useState<RedemptionItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [submissions, setSubmissions] = useState<VerificationSubmission[]>([]);
+  const [peerSubmissions, setPeerSubmissions] = useState<VerificationSubmission[]>([]);
+  const [challengeInvites, setChallengeInvites] = useState<ChallengeInviteItem[]>([]);
+  const [sharedFriendHabits, setSharedFriendHabits] = useState<HabitItem[]>([]);
+  const [competitionEntries, setCompetitionEntries] = useState<
+    Record<string, CompetitionEntryItem[]>
+  >({});
+  const [sessions, setSessions] = useState<UserSessionItem[]>([]);
+  const [supportTickets, setSupportTickets] = useState<SupportTicketItem[]>([]);
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [allOrganiserRequests, setAllOrganiserRequests] = useState<OrganiserRequestItem[]>([]);
+  const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
+
+  const [currentSessionId] = useState<string>(() => {
+    const key = 'stridecampus_session_id';
+    const existing = typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+    if (existing) return existing;
+    const created = `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    if (typeof window !== 'undefined') window.localStorage.setItem(key, created);
+    return created;
+  });
 
   // Onboarding Form State
   const [obDisplayName, setObDisplayName] = useState('');
   const [obUsername, setObUsername] = useState('');
   const [obAvatarId, setObAvatarId] = useState('scholar_owl');
+  const [obPhotoDataUrl, setObPhotoDataUrl] = useState('');
   const [obCollegeName, setObCollegeName] = useState('');
   const [obDepartment, setObDepartment] = useState('');
   const [obYear, setObYear] = useState('');
@@ -322,6 +344,11 @@ export default function App() {
           redemptionsSnap,
           notifsSnap,
           subsSnap,
+          peerSubsSnap,
+          invitesSnap,
+          pubHabitsSnap,
+          sessionsSnap,
+          ticketsSnap,
           reportsSnap,
         ] = await Promise.all([
           getDocs(query(collection(db, 'tasks'), where('ownerId', '==', user.uid), limit(100))),
@@ -364,6 +391,27 @@ export default function App() {
                   where('userId', '==', user.uid),
                   limit(50)
                 )
+              ),
+          getDocs(
+            query(
+              collection(db, 'verificationSubmissions'),
+              where('verifierId', '==', user.uid),
+              limit(30)
+            )
+          ),
+          getDocs(
+            query(
+              collection(db, 'challengeInvites'),
+              where('recipientId', '==', user.uid),
+              limit(30)
+            )
+          ),
+          getDocs(query(collection(db, 'habits'), where('privacy', '==', 'public'), limit(60))),
+          getDocs(query(collection(db, 'users', user.uid, 'sessions'), limit(15))),
+          adminFlag
+            ? getDocs(query(collection(db, 'supportTickets'), limit(60)))
+            : getDocs(
+                query(collection(db, 'supportTickets'), where('userId', '==', user.uid), limit(30))
               ),
           adminFlag
             ? getDocs(query(collection(db, 'reports'), limit(80)))
@@ -466,15 +514,91 @@ export default function App() {
             ...(d.data() as Omit<VerificationSubmission, 'id'>),
           }))
         );
+        setPeerSubmissions(
+          peerSubsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<VerificationSubmission, 'id'>),
+          }))
+        );
+        setChallengeInvites(
+          invitesSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ChallengeInviteItem, 'id'>),
+          }))
+        );
+        setSharedFriendHabits(
+          pubHabitsSnap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<HabitItem, 'id'>) }))
+            .filter((h) => h.ownerId !== user.uid)
+        );
+        setSupportTickets(
+          ticketsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<SupportTicketItem, 'id'>),
+          }))
+        );
         setReports(
           reportsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ReportItem, 'id'>) }))
         );
 
+        // Register or touch active browser session cleanly
+        const loadedSessions = sessionsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<UserSessionItem, 'id'>),
+        }));
+        const ua = typeof navigator !== 'undefined' ? navigator.userAgent : 'Web';
+        const deviceLabel = /Mobile|Android|iPhone/i.test(ua) ? 'Mobile Browser' : 'Desktop Browser';
+        const platform = /Mac/i.test(ua)
+          ? 'macOS'
+          : /Win/i.test(ua)
+          ? 'Windows'
+          : /Android/i.test(ua)
+          ? 'Android'
+          : /iPhone|iPad/i.test(ua)
+          ? 'iOS'
+          : 'Web';
+        const existingCurSess = loadedSessions.find((s) => s.id === currentSessionId);
+        if (!existingCurSess) {
+          await setDoc(doc(db, 'users', user.uid, 'sessions', currentSessionId), {
+            userId: user.uid,
+            deviceLabel,
+            platform,
+            revoked: false,
+            lastActiveAt: serverTimestamp(),
+            createdAt: serverTimestamp(),
+          });
+          setSessions([
+            {
+              id: currentSessionId,
+              userId: user.uid,
+              deviceLabel,
+              platform,
+              revoked: false,
+            },
+            ...loadedSessions,
+          ]);
+        } else {
+          setSessions(loadedSessions);
+        }
+
+        // Check URL ?join= invite code param
+        const joinParam =
+          typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('join')
+            : null;
+        if (joinParam) {
+          setActiveTab('challenges');
+        }
+
         if (adminFlag) {
-          const logsSnap = await getDocs(query(collection(db, 'auditLogs'), limit(80)));
+          const [logsSnap, usersSnap] = await Promise.all([
+            getDocs(query(collection(db, 'auditLogs'), limit(80))),
+            getDocs(query(collection(db, 'users'), limit(100))),
+          ]);
           setAuditLogs(
             logsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuditLogItem, 'id'>) }))
           );
+          setAllUsers(usersSnap.docs.map((d) => d.data() as UserProfile));
           const orgList: OrganiserRequestItem[] = [];
           for (const col of loadedColleges) {
             const cOrgSnap = await getDocs(
@@ -492,7 +616,7 @@ export default function App() {
         setLoadingWorkspace(false);
       }
     },
-    [loadGroupFeed]
+    [loadGroupFeed, currentSessionId]
   );
 
   // Firebase Auth Listener
@@ -582,8 +706,20 @@ export default function App() {
       if (!earned.has('streak_7') && (currentProfile.streakBest || 0) >= 7) {
         newlyEarned.push('streak_7');
       }
+      if (!earned.has('streak_30') && (currentProfile.streakBest || 0) >= 30) {
+        newlyEarned.push('streak_30');
+      }
       if (!earned.has('challenge_runner') && nextParticipations.length >= 1) {
         newlyEarned.push('challenge_runner');
+      }
+      if (
+        !earned.has('challenge_finisher') &&
+        nextParticipations.some((p) => p.completed)
+      ) {
+        newlyEarned.push('challenge_finisher');
+      }
+      if (!earned.has('season_spring') && (currentProfile.xp || 0) >= 300) {
+        newlyEarned.push('season_spring');
       }
 
       if (newlyEarned.length === 0) return;
@@ -641,6 +777,8 @@ export default function App() {
         username: cleanUsername.length >= 2 ? cleanUsername : `student_${uid.slice(0, 6)}`,
         displayName: obDisplayName.trim() || 'Student',
         avatarId: obAvatarId,
+        ...(obPhotoDataUrl ? { photoDataUrl: obPhotoDataUrl } : {}),
+        avatarFrame: 'none',
         ...(obCollegeName.trim() ? { collegeName: obCollegeName.trim() } : {}),
         ...(obDepartment.trim() ? { department: obDepartment.trim() } : {}),
         ...(obYear.trim() ? { year: obYear.trim() } : {}),
@@ -649,6 +787,8 @@ export default function App() {
         showOnLeaderboard: obShowOnLeaderboard,
         role,
         xp: 0,
+        weeklyXp: 0,
+        monthlyXp: 0,
         level: 1,
         coins: 0,
         streakBest: 0,
@@ -991,13 +1131,76 @@ export default function App() {
   };
 
   const handleRescheduleTask = async (task: TaskItem, newDate: string) => {
+    const nextHistory = [
+      ...(task.history || []),
+      { at: new Date().toISOString(), action: `Rescheduled to ${newDate}` },
+    ].slice(-20);
     try {
       await updateDoc(doc(db, 'tasks', task.id), {
         dueDate: newDate,
+        history: nextHistory,
         updatedAt: serverTimestamp(),
       });
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, dueDate: newDate } : t)));
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === task.id ? { ...t, dueDate: newDate, history: nextHistory } : t
+        )
+      );
       showToast(`Task rescheduled to ${newDate}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `tasks/${task.id}`);
+    }
+  };
+
+  const handleUpdateTask = async (
+    task: TaskItem,
+    updates: {
+      title: string;
+      description: string;
+      dueDate: string;
+      dueTime: string;
+      priority: TaskPriority;
+      category: string;
+      subtasks: SubtaskItem[];
+      reminderEnabled: boolean;
+    }
+  ) => {
+    const nextHistory = [
+      ...(task.history || []),
+      { at: new Date().toISOString(), action: `Edited task details` },
+    ].slice(-20);
+    try {
+      await updateDoc(doc(db, 'tasks', task.id), {
+        title: updates.title,
+        description: updates.description,
+        dueDate: updates.dueDate,
+        dueTime: updates.dueTime,
+        priority: updates.priority,
+        category: updates.category,
+        subtasks: updates.subtasks,
+        reminderEnabled: updates.reminderEnabled,
+        history: nextHistory,
+        updatedAt: serverTimestamp(),
+      });
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === task.id
+            ? {
+                ...t,
+                title: updates.title,
+                description: updates.description || undefined,
+                dueDate: updates.dueDate || undefined,
+                dueTime: updates.dueTime || undefined,
+                priority: updates.priority,
+                category: updates.category,
+                subtasks: updates.subtasks,
+                reminderEnabled: updates.reminderEnabled,
+                history: nextHistory,
+              }
+            : t
+        )
+      );
+      showToast('Task updated.');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `tasks/${task.id}`);
     }
@@ -1014,20 +1217,7 @@ export default function App() {
   };
 
   // --- Engine 2: Habits, Check-Ins & Routines (HAB-01..20, TRK-01..17) ---
-  const handleCreateHabit = async (payload: {
-    title: string;
-    category: string;
-    habitMode: HabitMode;
-    scheduleType: HabitScheduleType;
-    selectedDays: number[];
-    weeklyTarget: number;
-    targetValue: number;
-    unit: string;
-    minCompletion: number;
-    difficulty: HabitDifficulty;
-    privacy: PrivacyLevel;
-    stackedAfterId: string;
-  }) => {
+  const handleCreateHabit = async (payload: HabitFormPayload) => {
     if (!profile) return;
     const id = sanitizeId(`habit_${profile.uid}_${Date.now()}`);
     const docBody = {
@@ -1038,10 +1228,14 @@ export default function App() {
       scheduleType: payload.scheduleType,
       ...(payload.scheduleType === 'selected_days' ? { selectedDays: payload.selectedDays } : {}),
       ...(payload.scheduleType === 'flexible_weekly' ? { weeklyTarget: payload.weeklyTarget } : {}),
+      ...(payload.startDate ? { startDate: payload.startDate } : {}),
+      ...(payload.endDate ? { endDate: payload.endDate } : {}),
       targetValue: payload.targetValue,
       unit: payload.unit,
       minCompletion: payload.minCompletion,
       difficulty: payload.difficulty,
+      priority: payload.priority,
+      ...(payload.reminderTime ? { reminderTime: payload.reminderTime } : {}),
       privacy: payload.privacy,
       status: 'active' as const,
       ...(payload.stackedAfterId ? { stackedAfterId: payload.stackedAfterId } : {}),
@@ -1059,6 +1253,47 @@ export default function App() {
       showToast('Habit saved with explicit measurable target.');
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `habits/${id}`);
+    }
+  };
+
+  const handleUpdateHabit = async (habit: HabitItem, payload: HabitFormPayload) => {
+    try {
+      await updateDoc(doc(db, 'habits', habit.id), {
+        title: payload.title,
+        category: payload.category,
+        habitMode: payload.habitMode,
+        scheduleType: payload.scheduleType,
+        selectedDays: payload.scheduleType === 'selected_days' ? payload.selectedDays : [],
+        weeklyTarget: payload.scheduleType === 'flexible_weekly' ? payload.weeklyTarget : 3,
+        startDate: payload.startDate || '',
+        endDate: payload.endDate || '',
+        targetValue: payload.targetValue,
+        unit: payload.unit,
+        minCompletion: payload.minCompletion,
+        difficulty: payload.difficulty,
+        priority: payload.priority,
+        reminderTime: payload.reminderTime || '',
+        privacy: payload.privacy,
+        stackedAfterId: payload.stackedAfterId || '',
+        updatedAt: serverTimestamp(),
+      });
+      setHabits((prev) =>
+        prev.map((h) =>
+          h.id === habit.id
+            ? {
+                ...h,
+                ...payload,
+                selectedDays:
+                  payload.scheduleType === 'selected_days' ? payload.selectedDays : undefined,
+                weeklyTarget:
+                  payload.scheduleType === 'flexible_weekly' ? payload.weeklyTarget : undefined,
+              }
+            : h
+        )
+      );
+      showToast('Habit updated.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `habits/${habit.id}`);
     }
   };
 
@@ -1121,6 +1356,36 @@ export default function App() {
       );
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `routines/${routine.id}`);
+    }
+  };
+
+  const handleUpdateRoutine = async (
+    routine: RoutineItem,
+    updates: { title: string; habitIds: string[]; reminderTime: string }
+  ) => {
+    try {
+      await updateDoc(doc(db, 'routines', routine.id), {
+        title: updates.title,
+        habitIds: updates.habitIds,
+        reminderTime: updates.reminderTime,
+        updatedAt: serverTimestamp(),
+      });
+      setRoutines((prev) =>
+        prev.map((r) => (r.id === routine.id ? { ...r, ...updates } : r))
+      );
+      showToast('Routine updated.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `routines/${routine.id}`);
+    }
+  };
+
+  const handleDeleteRoutine = async (routineId: string) => {
+    try {
+      await deleteDoc(doc(db, 'routines', routineId));
+      setRoutines((prev) => prev.filter((r) => r.id !== routineId));
+      showToast('Routine deleted.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `routines/${routineId}`);
     }
   };
 
@@ -1377,6 +1642,8 @@ export default function App() {
     rulesSummary: string;
     creatorRole: ChallengeCreatorRole;
     maxParticipants: number;
+    featured?: boolean;
+    seasonTag?: string;
   }) => {
     if (!profile) return;
     const id = sanitizeId(`chl_${profile.uid}_${Date.now()}`);
@@ -1404,6 +1671,8 @@ export default function App() {
       ...(payload.creatorRole === 'organiser' && profile.collegeId
         ? { collegeId: profile.collegeId }
         : {}),
+      ...(payload.featured ? { featured: true } : {}),
+      ...(payload.seasonTag ? { seasonTag: payload.seasonTag } : {}),
       status: 'active' as const,
       participantCount: 0,
     };
@@ -1494,14 +1763,22 @@ export default function App() {
   const handleLogChallengeProgress = async (
     ch: ChallengeItem,
     delta: number,
-    evidenceNote?: string
+    evidenceNote?: string,
+    evidenceUrl?: string,
+    verifierId?: string,
+    verifierName?: string
   ) => {
     if (!profile) return;
     if (
       (ch.verificationType === 'evidence' || ch.verificationType === 'organiser') &&
-      !evidenceNote?.trim()
+      !evidenceNote?.trim() &&
+      !evidenceUrl
     ) {
-      showToast('This challenge requires an evidence note before logging progress.', 'error');
+      showToast('This challenge requires an evidence note or photo proof.', 'error');
+      return;
+    }
+    if (ch.verificationType === 'friend' && !verifierId) {
+      showToast('Select a connected friend to verify this progress check.', 'error');
       return;
     }
 
@@ -1511,6 +1788,7 @@ export default function App() {
 
     const nextProgress = current.progressValue + delta;
     const isCompleted = nextProgress >= ch.targetValue;
+    const flaggedSuspicious = delta >= ch.targetValue && ch.durationDays >= 7;
 
     try {
       await updateDoc(doc(db, 'challengeParticipants', partId), {
@@ -1518,19 +1796,22 @@ export default function App() {
         completed: isCompleted,
         updatedAt: serverTimestamp(),
       });
-      setParticipations((prev) =>
-        prev.map((p) =>
-          p.id === partId ? { ...p, progressValue: nextProgress, completed: isCompleted } : p
-        )
+      const nextParts = participations.map((p) =>
+        p.id === partId ? { ...p, progressValue: nextProgress, completed: isCompleted } : p
       );
+      setParticipations(nextParts);
 
-      if (evidenceNote?.trim()) {
+      if (evidenceNote?.trim() || evidenceUrl || verifierId) {
         const subId = sanitizeId(`sub_${profile.uid}_${ch.id}_${Date.now()}`);
         await setDoc(doc(db, 'verificationSubmissions', subId), {
           userId: profile.uid,
           challengeId: ch.id,
           challengeTitle: ch.title,
-          evidenceNote: evidenceNote.trim(),
+          evidenceNote: (evidenceNote || 'Friend verification requested').trim(),
+          ...(evidenceUrl ? { evidenceUrl } : {}),
+          ...(verifierId ? { verifierId } : {}),
+          ...(verifierName ? { verifierName } : {}),
+          flaggedSuspicious,
           status: 'pending',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1541,7 +1822,11 @@ export default function App() {
             userId: profile.uid,
             challengeId: ch.id,
             challengeTitle: ch.title,
-            evidenceNote: evidenceNote.trim(),
+            evidenceNote: (evidenceNote || 'Friend verification requested').trim(),
+            evidenceUrl,
+            verifierId,
+            verifierName,
+            flaggedSuspicious,
             status: 'pending',
           },
           ...prev,
@@ -1562,19 +1847,20 @@ export default function App() {
           currentCoins: profile.coins,
           dailyXpUsed: getDailyXpEarned(xpLedger, today),
         });
+        let updatedProfile = profile;
         if (res.awarded) {
-          setProfile((p) =>
-            p
-              ? {
-                  ...p,
-                  xp: p.xp + res.xpDelta,
-                  coins: p.coins + res.coinsDelta,
-                  level: Math.floor((p.xp + res.xpDelta) / 150) + 1,
-                }
-              : p
-          );
+          updatedProfile = {
+            ...profile,
+            xp: profile.xp + res.xpDelta,
+            weeklyXp: (profile.weeklyXp || 0) + res.xpDelta,
+            monthlyXp: (profile.monthlyXp || 0) + res.xpDelta,
+            coins: profile.coins + res.coinsDelta,
+            level: Math.floor((profile.xp + res.xpDelta) / 150) + 1,
+          };
+          setProfile(updatedProfile);
         }
-        showToast(`Challenge completed! Certificate unlocked.`);
+        await evaluateBadges(updatedProfile, checkins, tasks, nextParts, false);
+        showToast('Challenge completed! Certificate unlocked.');
       } else {
         showToast(`Progress updated for "${ch.title}".`);
       }
@@ -1588,7 +1874,15 @@ export default function App() {
       const q = query(collection(db, 'challenges'), where('inviteCode', '==', code), limit(1));
       const snap = await getDocs(q);
       if (snap.empty) {
-        showToast('No challenge found with that invite code.', 'error');
+        // fallback check by document id for public invite links
+        const byIdSnap = await getDoc(doc(db, 'challenges', code));
+        if (!byIdSnap.exists()) {
+          showToast('No challenge found with that invite code.', 'error');
+          return;
+        }
+        const ch = { id: byIdSnap.id, ...(byIdSnap.data() as Omit<ChallengeItem, 'id'>) };
+        setChallenges((prev) => (prev.some((c) => c.id === ch.id) ? prev : [ch, ...prev]));
+        await handleJoinChallenge(ch);
         return;
       }
       const chDoc = snap.docs[0];
@@ -1600,8 +1894,73 @@ export default function App() {
     }
   };
 
+  const handleInviteFriendToChallenge = async (ch: ChallengeItem, friend: UserProfile) => {
+    if (!profile) return;
+    const invId = sanitizeId(`cinv_${ch.id}_${profile.uid}_${friend.uid}`);
+    try {
+      await setDoc(doc(db, 'challengeInvites', invId), {
+        challengeId: ch.id,
+        challengeTitle: ch.title,
+        ...(ch.inviteCode ? { inviteCode: ch.inviteCode } : {}),
+        senderId: profile.uid,
+        senderName: profile.displayName,
+        recipientId: friend.uid,
+        status: 'pending',
+        createdAt: serverTimestamp(),
+      });
+      showToast(`Challenge invite sent to ${friend.displayName}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `challengeInvites/${invId}`);
+    }
+  };
+
+  const handleRespondChallengeInvite = async (inv: ChallengeInviteItem, accept: boolean) => {
+    try {
+      await updateDoc(doc(db, 'challengeInvites', inv.id), {
+        status: accept ? 'accepted' : 'declined',
+      });
+      setChallengeInvites((prev) =>
+        prev.map((item) =>
+          item.id === inv.id ? { ...item, status: accept ? 'accepted' : 'declined' } : item
+        )
+      );
+      if (accept) {
+        const ch = challenges.find((c) => c.id === inv.challengeId);
+        if (ch) {
+          await handleJoinChallenge(ch);
+        } else {
+          await handleJoinByInviteCode(inv.inviteCode || inv.challengeId);
+        }
+      } else {
+        showToast('Challenge invite declined.');
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `challengeInvites/${inv.id}`);
+    }
+  };
+
+  const handleReviewPeerSubmission = async (
+    sub: VerificationSubmission,
+    status: 'approved' | 'rejected'
+  ) => {
+    if (!profile) return;
+    try {
+      await updateDoc(doc(db, 'verificationSubmissions', sub.id), {
+        status,
+        reviewedBy: profile.uid,
+        updatedAt: serverTimestamp(),
+      });
+      setPeerSubmissions((prev) =>
+        prev.map((s) => (s.id === sub.id ? { ...s, status, reviewedBy: profile.uid } : s))
+      );
+      showToast(`Friend verification ${status}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `verificationSubmissions/${sub.id}`);
+    }
+  };
+
   const handleReportTarget = async (
-    targetType: 'challenge' | 'submission',
+    targetType: 'challenge' | 'submission' | 'community',
     targetId: string,
     reason: string
   ) => {
@@ -1812,6 +2171,43 @@ export default function App() {
     }
   };
 
+  const handleInviteToGroup = async (group: GroupItem, friend: UserProfile) => {
+    try {
+      await updateDoc(doc(db, 'groups', group.id), {
+        memberIds: arrayUnion(friend.uid),
+        updatedAt: serverTimestamp(),
+      });
+      setGroups((prev) =>
+        prev.map((g) =>
+          g.id === group.id && !g.memberIds.includes(friend.uid)
+            ? { ...g, memberIds: [...g.memberIds, friend.uid] }
+            : g
+        )
+      );
+      showToast(`Added ${friend.displayName} to ${group.name}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `groups/${group.id}`);
+    }
+  };
+
+  const handleUpdateGroupSettings = async (
+    group: GroupItem,
+    updates: { privacy?: 'private' | 'invite_only'; moderatorIds?: string[] }
+  ) => {
+    try {
+      await updateDoc(doc(db, 'groups', group.id), {
+        ...updates,
+        updatedAt: serverTimestamp(),
+      });
+      setGroups((prev) =>
+        prev.map((g) => (g.id === group.id ? { ...g, ...updates } : g))
+      );
+      showToast('Group settings updated.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `groups/${group.id}`);
+    }
+  };
+
   // --- Engine 3: Colleges, Organisers & Competitions (COM-01..14, CMP-01..16) ---
   const handleJoinCollege = async (col: CollegeItem) => {
     if (!profile) return;
@@ -1907,7 +2303,9 @@ export default function App() {
     collegeId: string,
     title: string,
     body: string,
-    subCommunity: string
+    subCommunity: string,
+    isEvent?: boolean,
+    eventDate?: string
   ) => {
     if (!profile) return;
     const id = sanitizeId(`ann_${profile.uid}_${Date.now()}`);
@@ -1918,10 +2316,23 @@ export default function App() {
         title,
         body,
         subCommunity,
+        ...(isEvent ? { isEvent: true } : {}),
+        ...(eventDate ? { eventDate } : {}),
+        ...(isEvent ? { rsvpUserIds: [] } : {}),
         createdAt: serverTimestamp(),
       });
       setAnnouncements((prev) => [
-        { id, authorId: profile.uid, authorName: profile.displayName, title, body, subCommunity },
+        {
+          id,
+          authorId: profile.uid,
+          authorName: profile.displayName,
+          title,
+          body,
+          subCommunity,
+          isEvent,
+          eventDate,
+          rsvpUserIds: isEvent ? [] : undefined,
+        },
         ...prev,
       ]);
       showToast('Official campus announcement posted.');
@@ -1930,11 +2341,36 @@ export default function App() {
     }
   };
 
+  const handleRsvpAnnouncement = async (collegeId: string, ann: CollegeAnnouncement) => {
+    if (!profile) return;
+    const current = ann.rsvpUserIds || [];
+    const exists = current.includes(profile.uid);
+    const nextIds = exists
+      ? current.filter((uid) => uid !== profile.uid)
+      : [...current, profile.uid];
+    try {
+      await updateDoc(doc(db, 'colleges', collegeId, 'announcements', ann.id), {
+        rsvpUserIds: nextIds,
+      });
+      setAnnouncements((prev) =>
+        prev.map((a) => (a.id === ann.id ? { ...a, rsvpUserIds: nextIds } : a))
+      );
+      showToast(exists ? 'RSVP removed.' : 'RSVP confirmed for campus event!');
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `colleges/${collegeId}/announcements/${ann.id}`
+      );
+    }
+  };
+
   const handleCreateCompetition = async (payload: {
     title: string;
     scope: CompetitionScope;
     rules: string;
     collegeId?: string;
+    season?: string;
   }) => {
     if (!profile) return;
     const id = sanitizeId(`cmp_${profile.uid}_${Date.now()}`);
@@ -1945,6 +2381,7 @@ export default function App() {
         scope: payload.scope,
         creatorId: profile.uid,
         ...(payload.collegeId ? { collegeId: payload.collegeId } : {}),
+        ...(payload.season ? { season: payload.season } : {}),
         rules: payload.rules,
         startDate: today,
         status: 'open',
@@ -1958,6 +2395,7 @@ export default function App() {
           scope: payload.scope,
           creatorId: profile.uid,
           collegeId: payload.collegeId,
+          season: payload.season,
           rules: payload.rules,
           startDate: today,
           status: 'open',
@@ -1970,19 +2408,78 @@ export default function App() {
     }
   };
 
-  const handleJoinCompetition = async (comp: CompetitionItem) => {
+  const handleJoinCompetition = async (comp: CompetitionItem, teamName?: string) => {
     if (!profile) return;
+    const resolvedTeam = teamName || profile.hostel || profile.department || 'Individual';
     try {
       await setDoc(doc(db, 'competitions', comp.id, 'entries', profile.uid), {
         participantId: profile.uid,
         participantName: profile.displayName,
-        teamName: profile.hostel || profile.department || 'Individual',
+        teamName: resolvedTeam,
         score: profile.xp,
         updatedAt: serverTimestamp(),
       });
-      showToast(`Registered for "${comp.title}" with your current verified XP (${profile.xp}).`);
+      setCompetitionEntries((prev) => {
+        const list = prev[comp.id] || [];
+        const updated = {
+          id: profile.uid,
+          participantId: profile.uid,
+          participantName: profile.displayName,
+          teamName: resolvedTeam,
+          score: profile.xp,
+        };
+        return {
+          ...prev,
+          [comp.id]: [updated, ...list.filter((e) => e.participantId !== profile.uid)],
+        };
+      });
+      showToast(`Synced entry for "${comp.title}" (${profile.xp} XP · ${resolvedTeam}).`);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `competitions/${comp.id}/entries/${profile.uid}`);
+    }
+  };
+
+  const handleLoadCompetitionEntries = async (compId: string) => {
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'competitions', compId, 'entries'), limit(60))
+      );
+      setCompetitionEntries((prev) => ({
+        ...prev,
+        [compId]: snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<CompetitionEntryItem, 'id'>),
+        })),
+      }));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, `competitions/${compId}/entries`);
+    }
+  };
+
+  const handleUpdateCompetition = async (
+    comp: CompetitionItem,
+    updates: { status: CompetitionItem['status']; winnerName?: string }
+  ) => {
+    try {
+      await updateDoc(doc(db, 'competitions', comp.id), {
+        status: updates.status,
+        ...(updates.winnerName ? { winnerName: updates.winnerName } : {}),
+        updatedAt: serverTimestamp(),
+      });
+      setCompetitions((prev) =>
+        prev.map((c) =>
+          c.id === comp.id
+            ? { ...c, status: updates.status, winnerName: updates.winnerName }
+            : c
+        )
+      );
+      showToast(
+        updates.status === 'completed'
+          ? `Competition completed! Winner: ${updates.winnerName}`
+          : `Competition status set to ${updates.status}.`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `competitions/${comp.id}`);
     }
   };
 
@@ -2070,6 +2567,8 @@ export default function App() {
         displayName: updates.displayName ?? profile.displayName,
         username: updates.username ?? profile.username,
         avatarId: updates.avatarId ?? profile.avatarId ?? 'scholar_owl',
+        photoDataUrl: updates.photoDataUrl ?? profile.photoDataUrl ?? '',
+        avatarFrame: updates.avatarFrame ?? profile.avatarFrame ?? 'none',
         department: updates.department ?? profile.department ?? '',
         hostel: updates.hostel ?? profile.hostel ?? '',
         batch: updates.batch ?? profile.batch ?? '',
@@ -2084,6 +2583,68 @@ export default function App() {
       showToast('Profile and privacy settings saved.');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
+    }
+  };
+
+  const handleEquipAvatarFrame = async (frameId: string) => {
+    if (!profile) return;
+    try {
+      await updateDoc(doc(db, 'users', profile.uid), {
+        avatarFrame: frameId,
+        updatedAt: serverTimestamp(),
+      });
+      setProfile((p) => (p ? { ...p, avatarFrame: frameId } : p));
+      showToast('Avatar frame equipped.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
+    }
+  };
+
+  const handleClaimQuest = async (quest: QuestDefinition) => {
+    if (!profile) return;
+    const today = todayDateKey();
+    const sourceId = quest.metric === 'checkins_today' ? `${quest.id}_${today}` : quest.id;
+    const res = await awardActivityXpOnce({
+      uid: profile.uid,
+      sourceType: 'quest_complete',
+      sourceId,
+      rawXp: quest.xpReward,
+      rawCoins: quest.coinReward,
+      reason: `Quest: ${quest.title}`,
+      dateKey: today,
+      currentXp: profile.xp,
+      currentCoins: profile.coins,
+      dailyXpUsed: getDailyXpEarned(xpLedger, today),
+    });
+    if (res.awarded) {
+      setProfile((p) =>
+        p
+          ? {
+              ...p,
+              xp: p.xp + res.xpDelta,
+              weeklyXp: (p.weeklyXp || 0) + res.xpDelta,
+              monthlyXp: (p.monthlyXp || 0) + res.xpDelta,
+              coins: p.coins + res.coinsDelta,
+              level: Math.floor((p.xp + res.xpDelta) / 150) + 1,
+            }
+          : p
+      );
+      setXpLedger((prev) => [
+        {
+          id: sanitizeId(`${profile.uid}_quest_complete_${sourceId}`),
+          ownerId: profile.uid,
+          sourceType: 'quest_complete',
+          sourceId,
+          xpDelta: res.xpDelta,
+          coinsDelta: res.coinsDelta,
+          reason: `Quest: ${quest.title}`,
+          dateKey: today,
+        },
+        ...prev,
+      ]);
+      showToast(`Quest claimed · +${res.xpDelta} XP & +${res.coinsDelta} coins!`);
+    } else {
+      showToast('Quest already claimed or daily XP cap reached.');
     }
   };
 
@@ -2105,6 +2666,80 @@ export default function App() {
       showToast('Preferences updated.');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}/private/info`);
+    }
+  };
+
+  const handleRevokeSession = async (sessionId: string) => {
+    if (!profile) return;
+    try {
+      await updateDoc(doc(db, 'users', profile.uid, 'sessions', sessionId), {
+        revoked: true,
+        lastActiveAt: serverTimestamp(),
+      });
+      setSessions((prev) =>
+        prev.map((s) => (s.id === sessionId ? { ...s, revoked: true } : s))
+      );
+      showToast('Session revoked.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}/sessions/${sessionId}`);
+    }
+  };
+
+  const handleSubmitSupportTicket = async (payload: {
+    subject: string;
+    category: SupportTicketItem['category'];
+    message: string;
+  }) => {
+    if (!profile) return;
+    const id = sanitizeId(`tkt_${profile.uid}_${Date.now()}`);
+    try {
+      await setDoc(doc(db, 'supportTickets', id), {
+        userId: profile.uid,
+        userName: profile.displayName,
+        subject: payload.subject,
+        category: payload.category,
+        message: payload.message,
+        status: 'open',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setSupportTickets((prev) => [
+        {
+          id,
+          userId: profile.uid,
+          userName: profile.displayName,
+          subject: payload.subject,
+          category: payload.category,
+          message: payload.message,
+          status: 'open',
+        },
+        ...prev,
+      ]);
+      showToast('Support ticket submitted.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `supportTickets/${id}`);
+    }
+  };
+
+  const handleDeleteAccountPermanently = async () => {
+    if (!firebaseUser || !profile) return;
+    try {
+      await Promise.all([
+        ...tasks.map((t) => deleteDoc(doc(db, 'tasks', t.id))),
+        ...habits.map((h) => deleteDoc(doc(db, 'habits', h.id))),
+        ...routines.map((r) => deleteDoc(doc(db, 'routines', r.id))),
+        ...sessions.map((s) => deleteDoc(doc(db, 'users', profile.uid, 'sessions', s.id))),
+        deleteDoc(doc(db, 'users', profile.uid, 'private', 'info')),
+        deleteDoc(doc(db, 'users', profile.uid)),
+      ]);
+      try {
+        await deleteUser(firebaseUser);
+      } catch {
+        await signOut(auth);
+      }
+      showToast('Account data deleted permanently.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${profile.uid}`);
     }
   };
 
@@ -2290,6 +2925,7 @@ export default function App() {
     costCoins: number;
     sponsorName: string;
     fulfilmentConfirmed: boolean;
+    expiresAt?: string;
   }) => {
     const id = sanitizeId(`rw_${Date.now()}`);
     try {
@@ -2299,6 +2935,7 @@ export default function App() {
         type: payload.type,
         costCoins: payload.costCoins,
         ...(payload.sponsorName ? { sponsorName: payload.sponsorName } : {}),
+        ...(payload.expiresAt ? { expiresAt: payload.expiresAt } : {}),
         fulfilmentConfirmed: payload.fulfilmentConfirmed,
         active: true,
         createdAt: serverTimestamp(),
@@ -2311,6 +2948,7 @@ export default function App() {
           type: payload.type,
           costCoins: payload.costCoins,
           sponsorName: payload.sponsorName,
+          expiresAt: payload.expiresAt,
           fulfilmentConfirmed: payload.fulfilmentConfirmed,
           active: true,
         },
@@ -2320,6 +2958,79 @@ export default function App() {
       showToast(`Published reward "${payload.title}".`);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `rewards/${id}`);
+    }
+  };
+
+  const handleAdminWarnOrSuspendUser = async (
+    targetUser: UserProfile,
+    action: 'warn' | 'suspend' | 'activate',
+    warningMessage: string
+  ) => {
+    try {
+      const ref = doc(db, 'users', targetUser.uid, 'private', 'info');
+      const snap = await getDoc(ref);
+      const nextStatus = action === 'suspend' ? 'suspended' : 'active';
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          accountStatus: nextStatus,
+          warningMessage: action === 'activate' ? '' : warningMessage,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await writeAuditLog(
+        `user_${action}`,
+        'user',
+        targetUser.uid,
+        warningMessage || `Account set to ${nextStatus}`
+      );
+      showToast(`User @${targetUser.username} updated (${action}).`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}/private/info`);
+    }
+  };
+
+  const handleAdminFlagChallenge = async (ch: ChallengeItem, flagged: boolean) => {
+    const nextStatus = flagged ? 'flagged' : 'active';
+    try {
+      await updateDoc(doc(db, 'challenges', ch.id), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      setChallenges((prev) =>
+        prev.map((c) => (c.id === ch.id ? { ...c, status: nextStatus } : c))
+      );
+      await writeAuditLog(
+        flagged ? 'flag_challenge' : 'unflag_challenge',
+        'challenge',
+        ch.id,
+        ch.title
+      );
+      showToast(`Challenge "${ch.title}" ${flagged ? 'flagged' : 'restored'}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `challenges/${ch.id}`);
+    }
+  };
+
+  const handleAdminReplyTicket = async (
+    ticket: SupportTicketItem,
+    status: SupportTicketItem['status'],
+    reply: string
+  ) => {
+    try {
+      await updateDoc(doc(db, 'supportTickets', ticket.id), {
+        status,
+        adminReply: reply,
+        updatedAt: serverTimestamp(),
+      });
+      setSupportTickets((prev) =>
+        prev.map((t) =>
+          t.id === ticket.id ? { ...t, status, adminReply: reply } : t
+        )
+      );
+      await writeAuditLog('resolve_ticket', 'supportTicket', ticket.id, reply);
+      showToast('Support ticket resolved.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `supportTickets/${ticket.id}`);
     }
   };
 
@@ -2517,6 +3228,8 @@ export default function App() {
         setObGoals={setObGoals}
         obAvatarId={obAvatarId}
         setObAvatarId={setObAvatarId}
+        obPhotoDataUrl={obPhotoDataUrl}
+        setObPhotoDataUrl={setObPhotoDataUrl}
         obPrivacy={obPrivacy}
         setObPrivacy={setObPrivacy}
         obShowOnLeaderboard={obShowOnLeaderboard}
@@ -2550,9 +3263,6 @@ export default function App() {
       </div>
     );
   }
-
-  const avatar =
-    AVATAR_CATALOG.find((a) => a.id === profile.avatarId) || AVATAR_CATALOG[0];
   const unreadNotifCount = notifications.filter((n) => !n.read).length;
   const todayDailyXp = getDailyXpEarned(xpLedger, todayDateKey());
   const todayDailyXpPct = Math.min(100, Math.round((todayDailyXp / DAILY_XP_CAP) * 100));
@@ -2723,11 +3433,12 @@ export default function App() {
             className="w-full p-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800/70 transition-colors text-left space-y-2"
           >
             <div className="flex items-center gap-2.5">
-              <img
-                src={avatar.imagePath}
-                alt={avatar.label}
-                referrerPolicy="no-referrer"
-                className="w-8 h-8 rounded-full object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
+              <UserAvatar
+                displayName={profile.displayName}
+                avatarId={profile.avatarId}
+                photoDataUrl={profile.photoDataUrl}
+                avatarFrame={profile.avatarFrame}
+                size="sm"
               />
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-zinc-950 dark:text-white truncate">
@@ -2902,11 +3613,12 @@ export default function App() {
               aria-label="Account settings"
               className="ml-0.5 rounded-full ring-2 ring-transparent hover:ring-zinc-200 dark:hover:ring-zinc-700 transition-all shrink-0"
             >
-              <img
-                src={avatar.imagePath}
-                alt={profile.displayName}
-                referrerPolicy="no-referrer"
-                className="w-8 h-8 rounded-full object-cover border border-zinc-200 dark:border-zinc-700"
+              <UserAvatar
+                displayName={profile.displayName}
+                avatarId={profile.avatarId}
+                photoDataUrl={profile.photoDataUrl}
+                avatarFrame={profile.avatarFrame}
+                size="sm"
               />
             </button>
           </div>
@@ -2949,6 +3661,8 @@ export default function App() {
               offlineQueue={offlineQueue}
               isOnline={isOnline}
               joinedChallengesCount={participations.length}
+              notificationPrefs={privateInfo?.notificationPrefs}
+              quietHours={privateInfo?.quietHours}
               onToggleTask={handleToggleTask}
               onLogHabit={handleLogHabit}
               onRunRoutine={handleRunRoutine}
@@ -2961,6 +3675,7 @@ export default function App() {
             <TasksView
               tasks={tasks}
               onCreateTask={handleCreateTask}
+              onUpdateTask={handleUpdateTask}
               onToggleTask={handleToggleTask}
               onToggleSubtask={handleToggleSubtask}
               onRescheduleTask={handleRescheduleTask}
@@ -2975,11 +3690,15 @@ export default function App() {
               routines={routines}
               checkins={checkins}
               onCreateHabit={handleCreateHabit}
+              onUpdateHabit={handleUpdateHabit}
               onUpdateHabitStatus={handleUpdateHabitStatus}
               onDeleteHabit={handleDeleteHabit}
               onCreateRoutine={handleCreateRoutine}
+              onUpdateRoutine={handleUpdateRoutine}
+              onDeleteRoutine={handleDeleteRoutine}
               onUpdateRoutineOrder={handleUpdateRoutineOrder}
               onRunRoutine={handleRunRoutine}
+              onLogHabit={handleLogHabit}
             />
           )}
 
@@ -2990,12 +3709,24 @@ export default function App() {
               challenges={challenges}
               participations={participations}
               submissions={submissions.filter((s) => s.userId === profile.uid)}
+              peerSubmissions={peerSubmissions}
+              challengeInvites={challengeInvites}
+              friends={friendships
+                .filter((f) => f.status === 'accepted')
+                .map((f) => {
+                  const otherId = f.participants.find((id) => id !== profile.uid) || '';
+                  return publicStudents.find((s) => s.uid === otherId);
+                })
+                .filter((u): u is UserProfile => Boolean(u))}
               isApprovedOrganiser={isApprovedOrganiser}
               onCreateChallenge={handleCreateChallenge}
               onJoinChallenge={handleJoinChallenge}
               onLeaveChallenge={handleLeaveChallenge}
               onLogChallengeProgress={handleLogChallengeProgress}
               onJoinByInviteCode={handleJoinByInviteCode}
+              onInviteFriendToChallenge={handleInviteFriendToChallenge}
+              onRespondChallengeInvite={handleRespondChallengeInvite}
+              onReviewPeerSubmission={handleReviewPeerSubmission}
               onReportTarget={handleReportTarget}
               onAppealSubmission={handleAppealSubmission}
             />
@@ -3008,6 +3739,7 @@ export default function App() {
               friendships={friendships}
               groups={groups}
               groupFeeds={groupFeeds}
+              sharedFriendHabits={sharedFriendHabits}
               onSendFriendRequest={handleSendFriendRequest}
               onRespondFriendRequest={handleRespondFriendRequest}
               onRemoveFriend={handleRemoveFriend}
@@ -3016,6 +3748,9 @@ export default function App() {
               onCheerGroupPost={handleCheerGroupPost}
               onContributeGroupGoal={handleContributeGroupGoal}
               onLoadGroupFeed={loadGroupFeed}
+              onInviteToGroup={handleInviteToGroup}
+              onUpdateGroupSettings={handleUpdateGroupSettings}
+              onLaunchGroupChallenge={() => setActiveTab('challenges')}
             />
           )}
 
@@ -3027,14 +3762,21 @@ export default function App() {
               announcements={announcements}
               organiserRequest={organiserRequest}
               competitions={competitions}
+              competitionEntries={competitionEntries}
+              challenges={challenges}
+              groups={groups}
               publicStudents={publicStudents}
               friendships={friendships}
               onJoinCollege={handleJoinCollege}
               onRegisterCollege={handleRegisterCollege}
               onApplyOrganiser={handleApplyOrganiser}
               onPostAnnouncement={handlePostAnnouncement}
+              onRsvpAnnouncement={handleRsvpAnnouncement}
               onCreateCompetition={handleCreateCompetition}
               onJoinCompetition={handleJoinCompetition}
+              onLoadCompetitionEntries={handleLoadCompetitionEntries}
+              onUpdateCompetition={handleUpdateCompetition}
+              onReportTarget={handleReportTarget}
             />
           )}
 
@@ -3044,7 +3786,18 @@ export default function App() {
               rewards={rewards}
               redemptions={redemptions.filter((r) => r.userId === profile.uid)}
               xpLedger={xpLedger}
+              checkinsTodayCount={
+                checkins.filter(
+                  (c) =>
+                    c.dateKey === todayDateKey() &&
+                    (c.status === 'completed' || c.status === 'partial')
+                ).length
+              }
+              tasksCompletedCount={tasks.filter((t) => t.status === 'completed').length}
+              joinedChallengesCount={participations.length}
               onRedeemReward={handleRedeemReward}
+              onEquipAvatarFrame={handleEquipAvatarFrame}
+              onClaimQuest={handleClaimQuest}
             />
           )}
 
@@ -3053,6 +3806,8 @@ export default function App() {
               profile={profile}
               tasks={tasks}
               habits={habits}
+              routines={routines}
+              participations={participations}
               checkins={checkins}
               onAddRecommendedHabit={handleCreateHabit}
             />
@@ -3065,9 +3820,15 @@ export default function App() {
               isAdmin={isAdminUser}
               privateInfo={privateInfo}
               notifications={notifications}
+              sessions={sessions}
+              currentSessionId={currentSessionId}
+              supportTickets={supportTickets.filter((t) => t.userId === profile.uid)}
               onMarkNotificationRead={handleMarkNotificationRead}
               onSaveProfile={handleSaveProfile}
               onSavePreferences={handleSavePreferences}
+              onRevokeSession={handleRevokeSession}
+              onSubmitSupportTicket={handleSubmitSupportTicket}
+              onDeleteAccountPermanently={handleDeleteAccountPermanently}
               onExportData={handleExportPersonalData}
               onSignOut={async () => {
                 await signOut(auth);
@@ -3083,12 +3844,18 @@ export default function App() {
               submissions={submissions}
               redemptions={redemptions}
               auditLogs={auditLogs}
+              allUsers={allUsers}
+              challenges={challenges}
+              supportTickets={supportTickets}
               onVerifyCollege={handleVerifyCollege}
               onReviewOrganiser={handleReviewOrganiser}
               onResolveReport={handleResolveReport}
               onReviewSubmission={handleReviewSubmission}
               onFulfilRedemption={handleFulfilRedemption}
               onCreateReward={handleAdminCreateReward}
+              onWarnOrSuspendUser={handleAdminWarnOrSuspendUser}
+              onFlagChallenge={handleAdminFlagChallenge}
+              onReplySupportTicket={handleAdminReplyTicket}
             />
           )}
         </main>

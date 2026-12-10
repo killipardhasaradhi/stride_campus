@@ -1,7 +1,25 @@
 import React, { useState } from 'react';
-import { Award, CheckCircle2, Flag, Plus, Search, ShieldCheck, Target, Users, X } from 'lucide-react';
+import {
+  Award,
+  Camera,
+  Check,
+  CheckCircle2,
+  Copy,
+  Flag,
+  Plus,
+  Printer,
+  Search,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
 import {
   ChallengeCreatorRole,
+  ChallengeInviteItem,
   ChallengeItem,
   ChallengeParticipant,
   UserProfile,
@@ -9,6 +27,8 @@ import {
   VerificationType,
 } from '../types/platform';
 import { STUDENT_CATEGORIES } from '../lib/catalog';
+import { UserAvatar } from './UserAvatar';
+import { processEvidenceImageFile } from '../lib/imageUtils';
 
 interface ChallengesViewProps {
   profile: UserProfile;
@@ -16,6 +36,9 @@ interface ChallengesViewProps {
   challenges: ChallengeItem[];
   participations: ChallengeParticipant[];
   submissions: VerificationSubmission[];
+  peerSubmissions?: VerificationSubmission[];
+  challengeInvites?: ChallengeInviteItem[];
+  friends?: UserProfile[];
   isApprovedOrganiser: boolean;
   onCreateChallenge: (payload: {
     title: string;
@@ -29,16 +52,41 @@ interface ChallengesViewProps {
     rulesSummary: string;
     creatorRole: ChallengeCreatorRole;
     maxParticipants: number;
+    featured?: boolean;
+    seasonTag?: string;
   }) => Promise<void>;
   onJoinChallenge: (challenge: ChallengeItem) => Promise<void>;
   onLeaveChallenge: (challenge: ChallengeItem) => Promise<void>;
-  onLogChallengeProgress: (challenge: ChallengeItem, delta: number, evidenceNote?: string) => Promise<void>;
+  onLogChallengeProgress: (
+    challenge: ChallengeItem,
+    delta: number,
+    evidenceNote?: string,
+    evidenceUrl?: string,
+    verifierId?: string,
+    verifierName?: string
+  ) => Promise<void>;
   onJoinByInviteCode: (code: string) => Promise<void>;
-  onReportTarget: (targetType: 'challenge' | 'submission', targetId: string, reason: string) => Promise<void>;
+  onInviteFriendToChallenge?: (challenge: ChallengeItem, friend: UserProfile) => Promise<void>;
+  onRespondChallengeInvite?: (invite: ChallengeInviteItem, accept: boolean) => Promise<void>;
+  onReviewPeerSubmission?: (
+    sub: VerificationSubmission,
+    status: 'approved' | 'rejected'
+  ) => Promise<void>;
+  onReportTarget: (
+    targetType: 'challenge' | 'submission',
+    targetId: string,
+    reason: string
+  ) => Promise<void>;
   onAppealSubmission: (sub: VerificationSubmission, reason: string) => Promise<void>;
 }
 
-type ChallengeScopeFilter = 'all' | 'joined' | 'official' | 'student';
+type ChallengeScopeFilter =
+  | 'all'
+  | 'featured'
+  | 'joined'
+  | 'official'
+  | 'student'
+  | 'completed';
 
 export const ChallengesView: React.FC<ChallengesViewProps> = ({
   profile,
@@ -46,12 +94,18 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
   challenges,
   participations,
   submissions,
+  peerSubmissions = [],
+  challengeInvites = [],
+  friends = [],
   isApprovedOrganiser,
   onCreateChallenge,
   onJoinChallenge,
   onLeaveChallenge,
   onLogChallengeProgress,
   onJoinByInviteCode,
+  onInviteFriendToChallenge,
+  onRespondChallengeInvite,
+  onReviewPeerSubmission,
   onReportTarget,
   onAppealSubmission,
 }) => {
@@ -60,9 +114,17 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [previewChallenge, setPreviewChallenge] = useState<ChallengeItem | null>(null);
+  const [certificateChallenge, setCertificateChallenge] = useState<ChallengeItem | null>(null);
+  const [inviteModalChallenge, setInviteModalChallenge] = useState<ChallengeItem | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
   const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [progressInputs, setProgressInputs] = useState<Record<string, string>>({});
   const [evidenceInputs, setEvidenceInputs] = useState<Record<string, string>>({});
+  const [evidenceImages, setEvidenceImages] = useState<Record<string, string>>({});
+  const [verifierSelections, setVerifierSelections] = useState<Record<string, string>>({});
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
   const [reportTargetId, setReportTargetId] = useState<string | null>(null);
   const [reportReason, setReportReason] = useState('');
   const [appealSubId, setAppealSubId] = useState<string | null>(null);
@@ -77,29 +139,64 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
   const [durationDays, setDurationDays] = useState(7);
   const [visibility, setVisibility] = useState<'public' | 'private'>('public');
   const [verificationType, setVerificationType] = useState<VerificationType>('self');
-  const [rulesSummary, setRulesSummary] = useState('Log genuine daily progress once per day. No duplicate entries.');
+  const [rulesSummary, setRulesSummary] = useState(
+    'Log genuine daily progress once per day. No duplicate entries.'
+  );
   const [creatorRole, setCreatorRole] = useState<ChallengeCreatorRole>('student');
   const [maxParticipants, setMaxParticipants] = useState(100);
+  const [featured, setFeatured] = useState(false);
+  const [seasonTag, setSeasonTag] = useState('');
 
-  const joinedIds = new Set(
-    participations.filter((p) => p.userId === profile.uid).map((p) => p.challengeId)
+  const joinedMap = new Map<string, ChallengeParticipant>(
+    participations
+      .filter((p) => p.userId === profile.uid)
+      .map((p) => [p.challengeId, p])
   );
+  const pendingInvites = challengeInvites.filter((inv) => inv.status === 'pending');
+  const pendingPeerReviews = peerSubmissions.filter((s) => s.status === 'pending');
 
   const visibleChallenges = challenges.filter((c) => {
+    const part = joinedMap.get(c.id);
     if (catFilter !== 'all' && c.category !== catFilter) return false;
-    if (scopeFilter === 'joined' && !joinedIds.has(c.id)) return false;
+    if (scopeFilter === 'featured' && !c.featured && !c.seasonTag) return false;
+    if (scopeFilter === 'joined' && !part) return false;
     if (scopeFilter === 'official' && c.creatorRole === 'student') return false;
     if (scopeFilter === 'student' && c.creatorRole !== 'student') return false;
+    if (scopeFilter === 'completed' && !part?.completed && c.status !== 'completed') return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
         c.title.toLowerCase().includes(q) ||
         (c.description || '').toLowerCase().includes(q) ||
-        c.category.toLowerCase().includes(q)
+        c.category.toLowerCase().includes(q) ||
+        (c.seasonTag || '').toLowerCase().includes(q)
       );
     }
     return true;
   });
+
+  const handleCopyInviteLink = async (ch: ChallengeItem) => {
+    const code = ch.inviteCode || ch.id;
+    const url = `${window.location.origin}/?join=${encodeURIComponent(code)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(ch.id);
+      window.setTimeout(() => setCopiedId((prev) => (prev === ch.id ? null : prev)), 2200);
+    } catch {
+      setCopiedId(null);
+    }
+  };
+
+  const handleEvidenceFile = async (challengeId: string, file: File | null) => {
+    setUploadError(null);
+    if (!file) return;
+    try {
+      const dataUrl = await processEvidenceImageFile(file);
+      setEvidenceImages((prev) => ({ ...prev, [challengeId]: dataUrl }));
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to attach proof image.');
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,31 +213,127 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
       rulesSummary: rulesSummary.trim(),
       creatorRole,
       maxParticipants,
+      featured: isApprovedOrganiser || isAdmin ? featured : false,
+      seasonTag: seasonTag.trim() || undefined,
     });
     setTitle('');
     setDescription('');
+    setFeatured(false);
+    setSeasonTag('');
     setShowCreate(false);
   };
 
   return (
     <div className="space-y-5">
+      {/* Incoming Challenge Invites */}
+      {pendingInvites.length > 0 && onRespondChallengeInvite && (
+        <section className="bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/60 rounded-xl p-4 space-y-2.5">
+          <p className="text-xs font-bold text-blue-900 dark:text-blue-200">
+            Challenge Invitations ({pendingInvites.length})
+          </p>
+          <div className="divide-y divide-blue-100 dark:divide-blue-900/50">
+            {pendingInvites.map((inv) => (
+              <div
+                key={inv.id}
+                className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <span className="text-zinc-900 dark:text-zinc-100">
+                  <strong>{inv.senderName}</strong> invited you to{' '}
+                  <strong>{inv.challengeTitle}</strong>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onRespondChallengeInvite(inv, true)}
+                    className="px-3 py-1 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700"
+                  >
+                    Accept &amp; Join
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRespondChallengeInvite(inv, false)}
+                    className="px-3 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Peer Verification Requests Assigned to Current User (VER-02) */}
+      {pendingPeerReviews.length > 0 && onReviewPeerSubmission && (
+        <section className="bg-amber-50 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-900/60 rounded-xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-bold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5">
+              <UserCheck className="w-4 h-4" />
+              Friend Verification Requests ({pendingPeerReviews.length})
+            </p>
+          </div>
+          <div className="divide-y divide-amber-200/70 dark:divide-amber-900/50">
+            {pendingPeerReviews.map((sub) => (
+              <div
+                key={sub.id}
+                className="py-2.5 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
+                <div className="space-y-1">
+                  <p className="font-semibold text-zinc-950 dark:text-white">
+                    {sub.challengeTitle || sub.challengeId}
+                  </p>
+                  <p className="text-zinc-600 dark:text-zinc-300">
+                    Note: {sub.evidenceNote || 'Friend confirmation requested'}
+                  </p>
+                  {sub.evidenceUrl && sub.evidenceUrl.startsWith('data:image/') && (
+                    <img
+                      src={sub.evidenceUrl}
+                      alt="Submitted proof"
+                      className="h-16 rounded-lg border border-zinc-200 dark:border-zinc-700 object-cover mt-1"
+                    />
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onReviewPeerSubmission(sub, 'approved')}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700"
+                  >
+                    Verify Progress
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onReviewPeerSubmission(sub, 'rejected')}
+                    className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Toolbar */}
       <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
             {(
               [
                 { id: 'all', label: 'All' },
-                { id: 'joined', label: `Joined (${joinedIds.size})` },
+                { id: 'featured', label: 'Featured' },
+                { id: 'joined', label: `Joined (${joinedMap.size})` },
                 { id: 'official', label: 'Official' },
                 { id: 'student', label: 'Student' },
+                { id: 'completed', label: 'History' },
               ] as const
             ).map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setScopeFilter(item.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   scopeFilter === item.id
                     ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200'
@@ -158,7 +351,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search challenges..."
-              className="w-44 sm:w-52 pl-8 pr-3 py-1.5 min-h-[34px] text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              className="w-40 sm:w-48 pl-8 pr-3 py-1.5 min-h-[34px] text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
             />
           </div>
 
@@ -212,6 +405,12 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
           </button>
         </div>
       </div>
+
+      {uploadError && (
+        <p className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-3 py-2">
+          {uploadError}
+        </p>
+      )}
 
       {/* Create Challenge Form */}
       {showCreate && (
@@ -360,9 +559,22 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
               >
                 <option value="self">Self-check verification</option>
                 <option value="friend">Friend confirmation</option>
-                <option value="evidence">Evidence note required</option>
+                <option value="evidence">Evidence note / image</option>
                 <option value="organiser">Organiser verification</option>
               </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                Season Tag (optional)
+              </label>
+              <input
+                type="text"
+                value={seasonTag}
+                onChange={(e) => setSeasonTag(e.target.value)}
+                placeholder="e.g., Spring 2026"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+              />
             </div>
 
             <div className="md:col-span-3">
@@ -390,6 +602,17 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                 className="w-full px-3 py-2 text-sm rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
               />
             </div>
+
+            {(isApprovedOrganiser || isAdmin) && (
+              <label className="md:col-span-3 flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={featured}
+                  onChange={(e) => setFeatured(e.target.checked)}
+                />
+                Pin in Featured Challenges highlights
+              </label>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
@@ -428,6 +651,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                     ? 'Platform Challenge'
                     : 'Student Challenge'}{' '}
                   · {previewChallenge.category}
+                  {previewChallenge.seasonTag ? ` · ${previewChallenge.seasonTag}` : ''}
                 </p>
                 <h3
                   id="challenge-preview-title"
@@ -508,6 +732,140 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
         </div>
       )}
 
+      {/* Invite Friend Modal */}
+      {inviteModalChallenge && onInviteFriendToChallenge && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-w-md w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+                  Invite Friend to Challenge
+                </h3>
+                <p className="text-xs text-zinc-500 mt-0.5 truncate">
+                  {inviteModalChallenge.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInviteModalChallenge(null)}
+                className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {friends.length === 0 ? (
+              <p className="text-xs text-zinc-500 py-3">
+                Connect with classmates in Social first to send direct challenge invites, or copy the shareable challenge link.
+              </p>
+            ) : (
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800 max-h-64 overflow-y-auto">
+                {friends.map((fr) => (
+                  <div key={fr.uid} className="py-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <UserAvatar
+                        displayName={fr.displayName}
+                        avatarId={fr.avatarId}
+                        photoDataUrl={fr.photoDataUrl}
+                        avatarFrame={fr.avatarFrame}
+                        size="xs"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-zinc-950 dark:text-white truncate">
+                          {fr.displayName}
+                        </p>
+                        <p className="text-[11px] text-zinc-500 truncate">@{fr.username}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onInviteFriendToChallenge(inviteModalChallenge, fr);
+                        setInviteModalChallenge(null);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                    >
+                      <Send className="w-3 h-3" />
+                      Invite
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Printable Certificate Modal (CHL-15) */}
+      {certificateChallenge && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-w-lg w-full bg-white dark:bg-zinc-900 border-2 border-amber-400/70 rounded-2xl p-6 space-y-5 shadow-2xl text-center">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-mono uppercase tracking-wider text-amber-600 dark:text-amber-400 font-semibold">
+                StrideCampus Certificate of Completion
+              </span>
+              <button
+                type="button"
+                onClick={() => setCertificateChallenge(null)}
+                className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 print:hidden"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center gap-3 py-3 border-y border-zinc-100 dark:border-zinc-800">
+              <UserAvatar
+                displayName={profile.displayName}
+                avatarId={profile.avatarId}
+                photoDataUrl={profile.photoDataUrl}
+                avatarFrame={profile.avatarFrame || 'gold_crest'}
+                size="xl"
+              />
+              <div>
+                <p className="text-xs text-zinc-500">Awarded to</p>
+                <h3 className="text-xl font-bold text-zinc-950 dark:text-white mt-0.5">
+                  {profile.displayName}
+                </h3>
+                {profile.collegeName && (
+                  <p className="text-xs text-zinc-500 mt-0.5">{profile.collegeName}</p>
+                )}
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800 w-full space-y-1">
+                <p className="text-xs text-zinc-500">Successfully completed</p>
+                <p className="text-base font-bold text-zinc-950 dark:text-white">
+                  {certificateChallenge.title}
+                </p>
+                <p className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">
+                  {certificateChallenge.targetValue} {certificateChallenge.unit} · Verified via{' '}
+                  {certificateChallenge.verificationType} check
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-zinc-500">
+              <span>@{profile.username}</span>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 print:hidden"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print Certificate
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Challenges Grid */}
       {visibleChallenges.length === 0 ? (
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-10 text-center space-y-3">
@@ -537,9 +895,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {visibleChallenges.map((ch) => {
-            const part = participations.find(
-              (p) => p.challengeId === ch.id && p.userId === profile.uid
-            );
+            const part = joinedMap.get(ch.id);
             const pct = part
               ? Math.min(100, Math.round((part.progressValue / ch.targetValue) * 100))
               : 0;
@@ -558,7 +914,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1 min-w-0">
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 capitalize">
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 capitalize flex flex-wrap items-center gap-1.5">
                         <span
                           className={
                             ch.creatorRole === 'organiser'
@@ -569,22 +925,54 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                           }
                         >
                           {roleLabel}
-                        </span>{' '}
-                        · {ch.category} · {ch.durationDays}d · {ch.verificationType} check
+                        </span>
+                        {ch.featured && (
+                          <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400 font-semibold">
+                            · <Sparkles className="w-3 h-3" /> Featured
+                          </span>
+                        )}
+                        {ch.seasonTag && <span>· {ch.seasonTag}</span>}
+                        <span>
+                          · {ch.category} · {ch.durationDays}d · {ch.verificationType} check
+                        </span>
                       </p>
                       <h3 className="text-base font-bold text-zinc-950 dark:text-white leading-snug">
                         {ch.title}
                       </h3>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setReportTargetId(reportTargetId === ch.id ? null : ch.id)}
-                      title="Report challenge"
-                      aria-label={`Report ${ch.title}`}
-                      className="p-1.5 rounded-lg text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors shrink-0"
-                    >
-                      <Flag className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyInviteLink(ch)}
+                        title="Copy invite link"
+                        className="p-1.5 rounded-lg text-zinc-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors"
+                      >
+                        {copiedId === ch.id ? (
+                          <Check className="w-4 h-4 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-4 h-4" />
+                        )}
+                      </button>
+                      {onInviteFriendToChallenge && (
+                        <button
+                          type="button"
+                          onClick={() => setInviteModalChallenge(ch)}
+                          title="Invite friend"
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors"
+                        >
+                          <Send className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setReportTargetId(reportTargetId === ch.id ? null : ch.id)}
+                        title="Report challenge"
+                        aria-label={`Report ${ch.title}`}
+                        className="p-1.5 rounded-lg text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                      >
+                        <Flag className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
 
                   {ch.description && (
@@ -595,7 +983,10 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
                     <span>
-                      Target: <strong className="font-semibold text-zinc-800 dark:text-zinc-200">{ch.targetValue} {ch.unit}</strong>
+                      Target:{' '}
+                      <strong className="font-semibold text-zinc-800 dark:text-zinc-200">
+                        {ch.targetValue} {ch.unit}
+                      </strong>
                     </span>
                     <span className="inline-flex items-center gap-1">
                       <Users className="w-3.5 h-3.5" />
@@ -605,6 +996,9 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                       <span className="font-mono text-zinc-600 dark:text-zinc-300">
                         Code: {ch.inviteCode}
                       </span>
+                    )}
+                    {ch.status === 'flagged' && (
+                      <span className="text-red-600 font-semibold">Flagged for review</span>
                     )}
                   </div>
 
@@ -641,13 +1035,23 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                           {part.progressValue} / {ch.targetValue} {ch.unit} ({pct}%)
                         </span>
                         {part.completed ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => setCertificateChallenge(ch)}
+                            className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold hover:underline"
+                          >
                             <Award className="w-3.5 h-3.5" />
-                            Certificate Earned
-                          </span>
+                            View Certificate
+                          </button>
                         ) : (
                           <span className="text-zinc-400 text-[11px]">
-                            {pct >= 50 ? 'Halfway reached' : 'In progress'}
+                            {pct >= 75
+                              ? '75% Milestone'
+                              : pct >= 50
+                              ? '50% Milestone'
+                              : pct >= 25
+                              ? '25% Milestone'
+                              : 'Started'}
                           </span>
                         )}
                       </div>
@@ -659,52 +1063,102 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                           style={{ width: `${pct}%` }}
                         />
                       </div>
+                      <div className="flex justify-between text-[10px] font-mono tabular-nums text-zinc-400">
+                        <span className={pct >= 25 ? 'text-blue-600 dark:text-blue-400 font-semibold' : ''}>25%</span>
+                        <span className={pct >= 50 ? 'text-blue-600 dark:text-blue-400 font-semibold' : ''}>50%</span>
+                        <span className={pct >= 75 ? 'text-blue-600 dark:text-blue-400 font-semibold' : ''}>75%</span>
+                        <span className={pct >= 100 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''}>100%</span>
+                      </div>
                     </div>
 
                     {!part.completed && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          type="number"
-                          min={1}
-                          placeholder="1"
-                          value={progressInputs[ch.id] ?? ''}
-                          onChange={(e) =>
-                            setProgressInputs((p) => ({ ...p, [ch.id]: e.target.value }))
-                          }
-                          aria-label={`Log delta for ${ch.title}`}
-                          className="w-20 min-h-[34px] px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white tabular-nums"
-                        />
-                        {(ch.verificationType === 'evidence' || ch.verificationType === 'organiser') && (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <input
-                            type="text"
-                            placeholder="Evidence note (required)"
-                            value={evidenceInputs[ch.id] ?? ''}
+                            type="number"
+                            min={1}
+                            placeholder="1"
+                            value={progressInputs[ch.id] ?? ''}
                             onChange={(e) =>
-                              setEvidenceInputs((p) => ({ ...p, [ch.id]: e.target.value }))
+                              setProgressInputs((p) => ({ ...p, [ch.id]: e.target.value }))
                             }
-                            className="flex-1 min-w-[160px] min-h-[34px] px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+                            aria-label={`Log delta for ${ch.title}`}
+                            className="w-20 min-h-[34px] px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white tabular-nums"
                           />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onLogChallengeProgress(
-                              ch,
-                              Math.max(1, Number(progressInputs[ch.id] || 1)),
-                              evidenceInputs[ch.id]
-                            )
-                          }
-                          className="min-h-[34px] px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
-                        >
-                          Log Progress
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onLeaveChallenge(ch)}
-                          className="min-h-[34px] px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
-                        >
-                          Leave
-                        </button>
+                          {(ch.verificationType === 'evidence' ||
+                            ch.verificationType === 'organiser') && (
+                            <>
+                              <input
+                                type="text"
+                                placeholder="Evidence note (required)"
+                                value={evidenceInputs[ch.id] ?? ''}
+                                onChange={(e) =>
+                                  setEvidenceInputs((p) => ({ ...p, [ch.id]: e.target.value }))
+                                }
+                                className="flex-1 min-w-[150px] min-h-[34px] px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+                              />
+                              <label className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer shrink-0">
+                                <Camera className="w-3.5 h-3.5" />
+                                {evidenceImages[ch.id] ? 'Proof Ready' : 'Photo'}
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) =>
+                                    void handleEvidenceFile(ch.id, e.target.files?.[0] || null)
+                                  }
+                                />
+                              </label>
+                            </>
+                          )}
+                          {ch.verificationType === 'friend' && (
+                            <select
+                              value={verifierSelections[ch.id] || ''}
+                              onChange={(e) =>
+                                setVerifierSelections((p) => ({ ...p, [ch.id]: e.target.value }))
+                              }
+                              className="flex-1 min-w-[150px] min-h-[34px] px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+                            >
+                              <option value="">Select friend verifier...</option>
+                              {friends.map((fr) => (
+                                <option key={fr.uid} value={fr.uid}>
+                                  {fr.displayName} (@{fr.username})
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const selectedFriend = friends.find(
+                                (f) => f.uid === verifierSelections[ch.id]
+                              );
+                              await onLogChallengeProgress(
+                                ch,
+                                Math.max(1, Number(progressInputs[ch.id] || 1)),
+                                evidenceInputs[ch.id],
+                                evidenceImages[ch.id],
+                                selectedFriend?.uid,
+                                selectedFriend?.displayName
+                              );
+                              setEvidenceImages((prev) => {
+                                const next = { ...prev };
+                                delete next[ch.id];
+                                return next;
+                              });
+                            }}
+                            className="min-h-[34px] px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
+                          >
+                            Log Progress
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onLeaveChallenge(ch)}
+                            className="min-h-[34px] px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                          >
+                            Leave
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -745,7 +1199,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
           <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
             {submissions.map((sub) => (
               <div key={sub.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
+                <div className="space-y-1">
                   <p className="text-sm font-medium text-zinc-950 dark:text-white">
                     {sub.challengeTitle || sub.challengeId}
                   </p>
@@ -763,7 +1217,15 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                       {sub.status}
                     </span>{' '}
                     · Note: {sub.evidenceNote || 'None'}
+                    {sub.verifierName ? ` · Verifier: ${sub.verifierName}` : ''}
                   </p>
+                  {sub.evidenceUrl && sub.evidenceUrl.startsWith('data:image/') && (
+                    <img
+                      src={sub.evidenceUrl}
+                      alt="Evidence attachment"
+                      className="h-14 rounded-lg border border-zinc-200 dark:border-zinc-700 object-cover mt-1"
+                    />
+                  )}
                 </div>
                 {sub.status === 'rejected' && (
                   <div className="flex items-center gap-2">

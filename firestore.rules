@@ -47,11 +47,13 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'username', 'displayName', 'privacyLevel', 'showOnLeaderboard', 'role', 'xp', 'level', 'coins', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'username', 'displayName', 'avatarId', 'collegeId', 'collegeName', 'department', 'hostel', 'batch', 'year', 'goals', 'privacyLevel', 'showOnLeaderboard', 'role', 'xp', 'level', 'coins', 'streakBest', 'unlockedItems', 'badges', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'displayName', 'avatarId', 'photoDataUrl', 'avatarFrame', 'collegeId', 'collegeName', 'department', 'hostel', 'batch', 'year', 'goals', 'privacyLevel', 'showOnLeaderboard', 'role', 'xp', 'weeklyXp', 'monthlyXp', 'level', 'coins', 'streakBest', 'unlockedItems', 'badges', 'rankHistory', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.username is string && data.username.size() >= 2 && data.username.size() <= 32
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64
         && (!('avatarId' in data) || (data.avatarId is string && data.avatarId.size() <= 64))
+        && (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 130000 && (data.photoDataUrl == '' || data.photoDataUrl.matches('^data:image/.*'))))
+        && (!('avatarFrame' in data) || (data.avatarFrame is string && data.avatarFrame.size() <= 40))
         && (!('collegeId' in data) || (data.collegeId is string && data.collegeId.size() <= 64))
         && (!('collegeName' in data) || (data.collegeName is string && data.collegeName.size() <= 120))
         && (!('department' in data) || (data.department is string && data.department.size() <= 80))
@@ -63,31 +65,46 @@ service cloud.firestore {
         && data.showOnLeaderboard is bool
         && data.role in ['student', 'creator', 'moderator', 'organiser', 'admin']
         && data.xp is number && data.xp >= 0
+        && (!('weeklyXp' in data) || (data.weeklyXp is number && data.weeklyXp >= 0))
+        && (!('monthlyXp' in data) || (data.monthlyXp is number && data.monthlyXp >= 0))
         && data.level is number && data.level >= 1
         && data.coins is number && data.coins >= 0
         && (!('streakBest' in data) || (data.streakBest is number && data.streakBest >= 0))
         && (!('unlockedItems' in data) || (data.unlockedItems is list && data.unlockedItems.size() <= 50 && (data.unlockedItems.size() == 0 || data.unlockedItems[0] is string)))
         && (!('badges' in data) || (data.badges is list && data.badges.size() <= 50 && (data.badges.size() == 0 || data.badges[0] is string)))
+        && (!('rankHistory' in data) || (data.rankHistory is list && data.rankHistory.size() <= 60 && (data.rankHistory.size() == 0 || data.rankHistory[0] is map)))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidUserPrivate(data) {
       return data.keys().hasAll(['uid', 'accountStatus', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'phone', 'accountStatus', 'accessibility', 'notificationPrefs', 'quietHours', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'accountStatus', 'warningMessage', 'accessibility', 'notificationPrefs', 'quietHours', 'updatedAt'])
         && isValidId(data.uid)
         && (!('email' in data) || (data.email is string && data.email.size() <= 200))
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
         && data.accountStatus in ['active', 'deactivated', 'suspended']
+        && (!('warningMessage' in data) || (data.warningMessage is string && data.warningMessage.size() <= 500))
         && (!('accessibility' in data) || data.accessibility is map)
         && (!('notificationPrefs' in data) || data.notificationPrefs is map)
         && (!('quietHours' in data) || data.quietHours is map)
         && data.updatedAt is timestamp;
     }
 
+    function isValidUserSession(data) {
+      return data.keys().hasAll(['userId', 'deviceLabel', 'platform', 'revoked', 'lastActiveAt', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'deviceLabel', 'platform', 'revoked', 'lastActiveAt', 'createdAt'])
+        && isValidId(data.userId)
+        && data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 80
+        && data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 40
+        && data.revoked is bool
+        && data.lastActiveAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
     function isValidTask(data) {
       return data.keys().hasAll(['ownerId', 'title', 'priority', 'category', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'title', 'description', 'dueDate', 'dueTime', 'priority', 'category', 'status', 'subtasks', 'reminderEnabled', 'completedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'description', 'dueDate', 'dueTime', 'priority', 'category', 'status', 'subtasks', 'reminderEnabled', 'completedAt', 'history', 'createdAt', 'updatedAt'])
         && data.ownerId == request.auth.uid
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
@@ -99,13 +116,14 @@ service cloud.firestore {
         && (!('subtasks' in data) || (data.subtasks is list && data.subtasks.size() <= 20 && (data.subtasks.size() == 0 || data.subtasks[0] is map)))
         && (!('reminderEnabled' in data) || data.reminderEnabled is bool)
         && (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64))
+        && (!('history' in data) || (data.history is list && data.history.size() <= 30 && (data.history.size() == 0 || data.history[0] is map)))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidHabit(data) {
       return data.keys().hasAll(['ownerId', 'title', 'category', 'habitMode', 'scheduleType', 'targetValue', 'unit', 'minCompletion', 'difficulty', 'privacy', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'title', 'category', 'habitMode', 'scheduleType', 'selectedDays', 'weeklyTarget', 'startDate', 'endDate', 'targetValue', 'unit', 'minCompletion', 'difficulty', 'privacy', 'status', 'stackedAfterId', 'currentStreak', 'bestStreak', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'category', 'habitMode', 'scheduleType', 'selectedDays', 'weeklyTarget', 'startDate', 'endDate', 'targetValue', 'unit', 'minCompletion', 'difficulty', 'priority', 'reminderTime', 'privacy', 'status', 'stackedAfterId', 'currentStreak', 'bestStreak', 'createdAt', 'updatedAt'])
         && data.ownerId == request.auth.uid
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
@@ -119,6 +137,8 @@ service cloud.firestore {
         && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32
         && data.minCompletion is number && data.minCompletion >= 0 && data.minCompletion <= data.targetValue
         && data.difficulty in ['easy', 'medium', 'hard']
+        && (!('priority' in data) || data.priority in ['low', 'medium', 'high'])
+        && (!('reminderTime' in data) || (data.reminderTime is string && data.reminderTime.size() <= 16))
         && data.privacy in ['private', 'friends', 'public']
         && data.status in ['active', 'paused', 'archived']
         && (!('stackedAfterId' in data) || (data.stackedAfterId is string && data.stackedAfterId.size() <= 128))
@@ -170,7 +190,7 @@ service cloud.firestore {
 
     function isValidChallenge(data) {
       return data.keys().hasAll(['creatorId', 'creatorRole', 'title', 'category', 'targetValue', 'unit', 'durationDays', 'visibility', 'verificationType', 'rulesSummary', 'status', 'participantCount', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['creatorId', 'creatorRole', 'title', 'description', 'category', 'targetValue', 'unit', 'durationDays', 'startDate', 'endDate', 'visibility', 'inviteCode', 'maxParticipants', 'verificationType', 'rulesSummary', 'collegeId', 'sponsorName', 'status', 'participantCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['creatorId', 'creatorRole', 'title', 'description', 'category', 'targetValue', 'unit', 'durationDays', 'startDate', 'endDate', 'visibility', 'inviteCode', 'maxParticipants', 'verificationType', 'rulesSummary', 'collegeId', 'sponsorName', 'featured', 'seasonTag', 'status', 'participantCount', 'createdAt', 'updatedAt'])
         && isValidId(data.creatorId)
         && data.creatorRole in ['platform', 'student', 'organiser']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
@@ -188,10 +208,26 @@ service cloud.firestore {
         && data.rulesSummary is string && data.rulesSummary.size() >= 1 && data.rulesSummary.size() <= 600
         && (!('collegeId' in data) || (data.collegeId is string && data.collegeId.size() <= 64))
         && (!('sponsorName' in data) || (data.sponsorName is string && data.sponsorName.size() <= 80))
+        && (!('featured' in data) || data.featured is bool)
+        && (!('seasonTag' in data) || (data.seasonTag is string && data.seasonTag.size() <= 40))
         && data.status in ['active', 'completed', 'flagged']
         && data.participantCount is number && data.participantCount >= 0
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidChallengeInvite(data) {
+      return data.keys().hasAll(['challengeId', 'challengeTitle', 'senderId', 'senderName', 'recipientId', 'status', 'createdAt'])
+        && data.keys().hasOnly(['challengeId', 'challengeTitle', 'inviteCode', 'senderId', 'senderName', 'recipientId', 'status', 'createdAt'])
+        && isValidId(data.challengeId)
+        && data.challengeTitle is string && data.challengeTitle.size() >= 1 && data.challengeTitle.size() <= 140
+        && (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() <= 24))
+        && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 64
+        && isValidId(data.recipientId)
+        && data.senderId != data.recipientId
+        && data.status in ['pending', 'accepted', 'declined']
+        && data.createdAt is timestamp;
     }
 
     function isValidChallengeParticipant(data) {
@@ -225,10 +261,11 @@ service cloud.firestore {
 
     function isValidGroup(data) {
       return data.keys().hasAll(['name', 'leaderId', 'memberIds', 'privacy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'description', 'leaderId', 'memberIds', 'privacy', 'sharedGoalTitle', 'sharedGoalTarget', 'sharedGoalProgress', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'description', 'leaderId', 'moderatorIds', 'memberIds', 'privacy', 'sharedGoalTitle', 'sharedGoalTarget', 'sharedGoalProgress', 'createdAt', 'updatedAt'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
         && (!('description' in data) || (data.description is string && data.description.size() <= 400))
         && isValidId(data.leaderId)
+        && (!('moderatorIds' in data) || (data.moderatorIds is list && data.moderatorIds.size() <= 20 && (data.moderatorIds.size() == 0 || data.moderatorIds[0] is string)))
         && data.memberIds is list && data.memberIds.size() >= 1 && data.memberIds.size() <= 50 && data.memberIds[0] is string
         && data.privacy in ['private', 'invite_only']
         && (!('sharedGoalTitle' in data) || (data.sharedGoalTitle is string && data.sharedGoalTitle.size() <= 120))
@@ -278,22 +315,26 @@ service cloud.firestore {
 
     function isValidAnnouncement(data) {
       return data.keys().hasAll(['authorId', 'authorName', 'title', 'body', 'createdAt'])
-        && data.keys().hasOnly(['authorId', 'authorName', 'title', 'body', 'subCommunity', 'createdAt'])
-        && data.authorId == request.auth.uid
+        && data.keys().hasOnly(['authorId', 'authorName', 'title', 'body', 'subCommunity', 'isEvent', 'eventDate', 'rsvpUserIds', 'createdAt'])
+        && isValidId(data.authorId)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 64
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.body is string && data.body.size() >= 1 && data.body.size() <= 1000
         && (!('subCommunity' in data) || (data.subCommunity is string && data.subCommunity.size() <= 80))
+        && (!('isEvent' in data) || data.isEvent is bool)
+        && (!('eventDate' in data) || (data.eventDate is string && data.eventDate.size() <= 32))
+        && (!('rsvpUserIds' in data) || (data.rsvpUserIds is list && data.rsvpUserIds.size() <= 500 && (data.rsvpUserIds.size() == 0 || data.rsvpUserIds[0] is string)))
         && data.createdAt is timestamp;
     }
 
     function isValidCompetition(data) {
       return data.keys().hasAll(['title', 'scope', 'creatorId', 'rules', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['title', 'scope', 'creatorId', 'collegeId', 'rules', 'startDate', 'endDate', 'status', 'winnerName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'scope', 'creatorId', 'collegeId', 'season', 'rules', 'startDate', 'endDate', 'status', 'winnerName', 'createdAt', 'updatedAt'])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.scope in ['individual', 'friends', 'group', 'hostel', 'department', 'college', 'inter_college']
         && isValidId(data.creatorId)
         && (!('collegeId' in data) || (data.collegeId is string && data.collegeId.size() <= 64))
+        && (!('season' in data) || (data.season is string && data.season.size() <= 48))
         && data.rules is string && data.rules.size() >= 1 && data.rules.size() <= 600
         && (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 32))
         && (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 32))
@@ -315,14 +356,32 @@ service cloud.firestore {
 
     function isValidVerificationSubmission(data) {
       return data.keys().hasAll(['userId', 'challengeId', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['userId', 'challengeId', 'challengeTitle', 'evidenceNote', 'status', 'appealReason', 'reviewedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'challengeId', 'challengeTitle', 'evidenceNote', 'evidenceUrl', 'verifierId', 'verifierName', 'flaggedSuspicious', 'status', 'appealReason', 'reviewedBy', 'createdAt', 'updatedAt'])
         && isValidId(data.userId)
         && isValidId(data.challengeId)
         && (!('challengeTitle' in data) || (data.challengeTitle is string && data.challengeTitle.size() <= 140))
         && (!('evidenceNote' in data) || (data.evidenceNote is string && data.evidenceNote.size() <= 500))
+        && (!('evidenceUrl' in data) || (data.evidenceUrl is string && data.evidenceUrl.size() <= 130000 && (data.evidenceUrl == '' || data.evidenceUrl.matches('^data:image/.*'))))
+        && (!('verifierId' in data) || (data.verifierId is string && data.verifierId.size() <= 128))
+        && (!('verifierName' in data) || (data.verifierName is string && data.verifierName.size() <= 64))
+        && (!('flaggedSuspicious' in data) || data.flaggedSuspicious is bool)
         && data.status in ['pending', 'approved', 'rejected', 'appealed']
         && (!('appealReason' in data) || (data.appealReason is string && data.appealReason.size() <= 500))
         && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['userId', 'userName', 'subject', 'category', 'message', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'userName', 'subject', 'category', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 64
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 140
+        && data.category in ['bug', 'account', 'challenge_fairness', 'feedback']
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 1000
+        && data.status in ['open', 'in_review', 'resolved']
+        && (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 1000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -408,6 +467,8 @@ service cloud.firestore {
         && incoming().uid == request.auth.uid
         && (incoming().role == 'student' || isAdmin())
         && incoming().xp == 0
+        && (!('weeklyXp' in incoming()) || incoming().weeklyXp == 0)
+        && (!('monthlyXp' in incoming()) || incoming().monthlyXp == 0)
         && incoming().level == 1
         && incoming().coins == 0
         && incoming().createdAt == request.time
@@ -423,11 +484,13 @@ service cloud.firestore {
             isOwner(userId)
             && incoming().role == existing().role
             && (
-              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatarId', 'collegeId', 'collegeName', 'department', 'hostel', 'batch', 'year', 'goals', 'privacyLevel', 'showOnLeaderboard', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatarId', 'photoDataUrl', 'avatarFrame', 'collegeId', 'collegeName', 'department', 'hostel', 'batch', 'year', 'goals', 'privacyLevel', 'showOnLeaderboard', 'rankHistory', 'updatedAt']) ||
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['xp', 'level', 'coins', 'streakBest', 'unlockedItems', 'badges', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['xp', 'weeklyXp', 'monthlyXp', 'level', 'coins', 'streakBest', 'unlockedItems', 'badges', 'rankHistory', 'updatedAt'])
                 && incoming().xp >= existing().xp
                 && incoming().xp <= existing().xp + 500
+                && (!('weeklyXp' in incoming()) || !('weeklyXp' in existing()) || incoming().weeklyXp >= existing().weeklyXp)
+                && (!('monthlyXp' in incoming()) || !('monthlyXp' in existing()) || incoming().monthlyXp >= existing().monthlyXp)
                 && incoming().coins <= existing().coins + 500
               )
             )
@@ -457,6 +520,25 @@ service cloud.firestore {
           );
         allow delete: if isOwner(userId) || isAdmin();
       }
+
+      match /sessions/{sessionId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(sessionId)
+          && isOwner(userId)
+          && isValidUserSession(incoming())
+          && incoming().userId == userId
+          && incoming().revoked == false
+          && incoming().createdAt == request.time
+          && incoming().lastActiveAt == request.time;
+        allow update: if isValidId(sessionId)
+          && isOwner(userId)
+          && isValidUserSession(incoming())
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().lastActiveAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'lastActiveAt']);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
     }
 
     match /tasks/{taskId} {
@@ -477,7 +559,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             existing().ownerId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'dueDate', 'dueTime', 'priority', 'category', 'status', 'subtasks', 'reminderEnabled', 'completedAt', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'dueDate', 'dueTime', 'priority', 'category', 'status', 'subtasks', 'reminderEnabled', 'completedAt', 'history', 'updatedAt'])
           )
         );
       allow delete: if isValidId(taskId) && (existing().ownerId == request.auth.uid || isAdmin());
@@ -501,7 +583,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             existing().ownerId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'habitMode', 'scheduleType', 'selectedDays', 'weeklyTarget', 'startDate', 'endDate', 'targetValue', 'unit', 'minCompletion', 'difficulty', 'privacy', 'status', 'stackedAfterId', 'currentStreak', 'bestStreak', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'habitMode', 'scheduleType', 'selectedDays', 'weeklyTarget', 'startDate', 'endDate', 'targetValue', 'unit', 'minCompletion', 'difficulty', 'priority', 'reminderTime', 'privacy', 'status', 'stackedAfterId', 'currentStreak', 'bestStreak', 'updatedAt'])
           )
         );
       allow delete: if isValidId(habitId) && (existing().ownerId == request.auth.uid || isAdmin());
@@ -566,7 +648,7 @@ service cloud.firestore {
 
     match /challenges/{challengeId} {
       allow get: if isValidId(challengeId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && (existing().visibility == 'public' || existing().creatorId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser();
       allow create: if isValidId(challengeId)
         && isVerifiedUser()
         && isValidChallenge(incoming())
@@ -587,7 +669,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
-          (existing().creatorId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'maxParticipants', 'rulesSummary', 'status', 'updatedAt'])) ||
+          (existing().creatorId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'maxParticipants', 'rulesSummary', 'featured', 'seasonTag', 'status', 'updatedAt'])) ||
           (incoming().diff(existing()).affectedKeys().hasOnly(['participantCount', 'updatedAt']) && incoming().participantCount >= 0 && incoming().participantCount <= existing().participantCount + 1 && incoming().participantCount >= existing().participantCount - 1)
         );
       allow delete: if isValidId(challengeId) && (existing().creatorId == request.auth.uid || isAdmin());
@@ -612,6 +694,28 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['progressValue', 'completed', 'updatedAt']);
       allow delete: if isValidId(partId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /challengeInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && (isAdmin() || (isVerifiedUser() && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid)));
+      allow list: if isAdmin() || (isVerifiedUser() && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid));
+      allow create: if isValidId(inviteId)
+        && isVerifiedUser()
+        && isValidChallengeInvite(incoming())
+        && incoming().senderId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(inviteId)
+        && isVerifiedUser()
+        && isValidChallengeInvite(incoming())
+        && existing().recipientId == request.auth.uid
+        && incoming().challengeId == existing().challengeId
+        && incoming().senderId == existing().senderId
+        && incoming().recipientId == existing().recipientId
+        && incoming().createdAt == existing().createdAt
+        && incoming().status in ['accepted', 'declined']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(inviteId) && (isAdmin() || (isVerifiedUser() && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid)));
     }
 
     match /friendships/{friendshipId} {
@@ -655,7 +759,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
-          (existing().leaderId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'memberIds', 'privacy', 'sharedGoalTitle', 'sharedGoalTarget', 'sharedGoalProgress', 'updatedAt'])) ||
+          (existing().leaderId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'moderatorIds', 'memberIds', 'privacy', 'sharedGoalTitle', 'sharedGoalTarget', 'sharedGoalProgress', 'updatedAt'])) ||
           (request.auth.uid in existing().memberIds && incoming().diff(existing()).affectedKeys().hasOnly(['sharedGoalProgress', 'updatedAt']))
         );
       allow delete: if isValidId(groupId) && (existing().leaderId == request.auth.uid || isAdmin());
@@ -728,8 +832,18 @@ service cloud.firestore {
         allow create: if isValidId(annId)
           && (isAdmin() || isApprovedOrganiser(collegeId))
           && isValidAnnouncement(incoming())
+          && incoming().authorId == request.auth.uid
           && incoming().createdAt == request.time;
-        allow update: if false;
+        allow update: if isValidId(annId)
+          && isVerifiedUser()
+          && isValidAnnouncement(incoming())
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && (
+            isAdmin() ||
+            isApprovedOrganiser(collegeId) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['rsvpUserIds'])
+          );
         allow delete: if isAdmin() || isApprovedOrganiser(collegeId);
       }
     }
@@ -756,7 +870,7 @@ service cloud.firestore {
         && existing().status != 'completed'
         && (
           isAdmin() ||
-          (existing().creatorId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerName', 'rules', 'updatedAt']))
+          (existing().creatorId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerName', 'rules', 'season', 'updatedAt']))
         );
       allow delete: if isAdmin();
 
@@ -780,8 +894,8 @@ service cloud.firestore {
     }
 
     match /verificationSubmissions/{subId} {
-      allow get: if isValidId(subId) && (isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid));
-      allow list: if isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid);
+      allow get: if isValidId(subId) && (isAdmin() || (isVerifiedUser() && (existing().userId == request.auth.uid || (('verifierId' in existing()) && existing().verifierId == request.auth.uid))));
+      allow list: if isAdmin() || (isVerifiedUser() && (existing().userId == request.auth.uid || (('verifierId' in existing()) && existing().verifierId == request.auth.uid)));
       allow create: if isValidId(subId)
         && isVerifiedUser()
         && isValidVerificationSubmission(incoming())
@@ -798,8 +912,29 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
-          (existing().userId == request.auth.uid && existing().status == 'rejected' && incoming().status == 'appealed' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'appealReason', 'updatedAt']))
+          (existing().userId == request.auth.uid && existing().status == 'rejected' && incoming().status == 'appealed' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'appealReason', 'updatedAt'])) ||
+          (('verifierId' in existing()) && existing().verifierId == request.auth.uid && existing().status == 'pending' && incoming().status in ['approved', 'rejected'] && incoming().reviewedBy == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'updatedAt']))
         );
+      allow delete: if isAdmin();
+    }
+
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid);
+      allow create: if isValidId(ticketId)
+        && isVerifiedUser()
+        && isValidSupportTicket(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(ticketId)
+        && isAdmin()
+        && isValidSupportTicket(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']);
       allow delete: if isAdmin();
     }
 

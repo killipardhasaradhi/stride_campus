@@ -59,7 +59,7 @@ export function isHabitScheduledOnDate(habit: HabitItem, dateKey: string): boole
     return allowed.includes(dayOfWeek);
   }
   if (habit.scheduleType === 'flexible_weekly') {
-    return true; // Available on any day of the week to meet weeklyTarget
+    return true;
   }
   return true;
 }
@@ -88,28 +88,24 @@ export function calculateHabitStreaks(
   }
 
   let currentStreak = 0;
-  // Walk backwards up to 60 days from referenceDateKey
   for (let offset = 0; offset < 60; offset++) {
     const dk = shiftDateKey(referenceDateKey, -offset);
     const scheduled = isHabitScheduledOnDate(habit, dk);
     const rec = byDate.get(dk);
 
     if (rec?.status === 'rest' || !scheduled) {
-      // Planned rest or unscheduled day: skip without breaking streak
       continue;
     }
 
     if (rec && (rec.status === 'completed' || rec.status === 'partial')) {
       currentStreak += 1;
     } else if (offset === 0 && !rec) {
-      // Today is still pending; do not break yesterday's active streak yet
       continue;
     } else {
       break;
     }
   }
 
-  // Compute best streak chronologically across recorded check-ins
   const sortedDates = Array.from(byDate.keys()).sort();
   let bestStreak = Math.max(habit.bestStreak || 0, currentStreak);
   let running = 0;
@@ -163,6 +159,8 @@ export function clearOfflineQueueIds(ids: string[]): OfflineCheckInDraft[] {
   return next;
 }
 
+const ICS_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
 // INT-01: Generate downloadable iCalendar (.ics) file for tasks & active habits
 export function generateICSExport(tasks: TaskItem[], habits: HabitItem[]): string {
   const lines: string[] = [
@@ -180,7 +178,12 @@ export function generateICSExport(tasks: TaskItem[], habits: HabitItem[]): strin
       const dt = (t.dueDate || '').replace(/-/g, '');
       lines.push('BEGIN:VEVENT');
       lines.push(`UID:task-${t.id}@stridecampus`);
-      lines.push(`DTSTART;VALUE=DATE:${dt}`);
+      if (t.dueTime && /^[0-9]{2}:[0-9]{2}/.test(t.dueTime)) {
+        const hhmm = t.dueTime.replace(':', '').slice(0, 4);
+        lines.push(`DTSTART:${dt}T${hhmm}00`);
+      } else {
+        lines.push(`DTSTART;VALUE=DATE:${dt}`);
+      }
       lines.push(`SUMMARY:[Task] ${t.title.replace(/[\r\n]/g, ' ')}`);
       lines.push(`DESCRIPTION:Priority ${t.priority} · Category ${t.category}`);
       lines.push('END:VEVENT');
@@ -189,14 +192,52 @@ export function generateICSExport(tasks: TaskItem[], habits: HabitItem[]): strin
   habits
     .filter((h) => h.status === 'active')
     .forEach((h) => {
+      const startDt = (h.startDate || today).replace(/-/g, '');
       lines.push('BEGIN:VEVENT');
       lines.push(`UID:habit-${h.id}@stridecampus`);
-      lines.push(`DTSTART;VALUE=DATE:${(h.startDate || today).replace(/-/g, '')}`);
-      lines.push('RRULE:FREQ=DAILY');
+      if (h.reminderTime && /^[0-9]{2}:[0-9]{2}/.test(h.reminderTime)) {
+        const hhmm = h.reminderTime.replace(':', '').slice(0, 4);
+        lines.push(`DTSTART:${startDt}T${hhmm}00`);
+      } else {
+        lines.push(`DTSTART;VALUE=DATE:${startDt}`);
+      }
+      if (h.scheduleType === 'selected_days' && h.selectedDays && h.selectedDays.length > 0) {
+        const byday = h.selectedDays.map((d) => ICS_DAYS[d] || 'MO').join(',');
+        lines.push(`RRULE:FREQ=WEEKLY;BYDAY=${byday}`);
+      } else if (h.scheduleType === 'weekly') {
+        lines.push('RRULE:FREQ=WEEKLY');
+      } else {
+        lines.push('RRULE:FREQ=DAILY');
+      }
       lines.push(`SUMMARY:[Habit] ${h.title.replace(/[\r\n]/g, ' ')} (${h.targetValue} ${h.unit})`);
       lines.push('END:VEVENT');
     });
 
   lines.push('END:VCALENDAR');
   return lines.join('\r\n');
+}
+
+// INT-01: Google Calendar single-event deep link
+export function buildGoogleCalendarUrl(
+  title: string,
+  dateKey: string,
+  time?: string,
+  details?: string
+): string {
+  const dt = dateKey.replace(/-/g, '');
+  let datesParam = `${dt}/${shiftDateKey(dateKey, 1).replace(/-/g, '')}`;
+  if (time && /^[0-9]{2}:[0-9]{2}/.test(time)) {
+    const [hh, mm] = time.split(':').map(Number);
+    const startStr = `${dt}T${String(hh).padStart(2, '0')}${String(mm).padStart(2, '0')}00`;
+    const endHour = (hh + 1) % 24;
+    const endStr = `${dt}T${String(endHour).padStart(2, '0')}${String(mm).padStart(2, '0')}00`;
+    datesParam = `${startStr}/${endStr}`;
+  }
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: title,
+    dates: datesParam,
+    details: details || 'Scheduled from StrideCampus',
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }

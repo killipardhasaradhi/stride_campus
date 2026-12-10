@@ -5,13 +5,21 @@ import {
   CheckCircle2,
   Circle,
   Download,
+  Edit3,
+  ExternalLink,
+  History,
   Plus,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import { SubtaskItem, TaskItem, TaskPriority } from '../types/platform';
 import { STUDENT_CATEGORIES } from '../lib/catalog';
-import { isTaskOverdue, todayDateKey } from '../engines/trackingEngine';
+import {
+  buildGoogleCalendarUrl,
+  isTaskOverdue,
+  todayDateKey,
+} from '../engines/trackingEngine';
 
 interface TasksViewProps {
   tasks: TaskItem[];
@@ -25,6 +33,19 @@ interface TasksViewProps {
     subtasks: SubtaskItem[];
     reminderEnabled: boolean;
   }) => Promise<void>;
+  onUpdateTask: (
+    task: TaskItem,
+    updates: {
+      title: string;
+      description: string;
+      dueDate: string;
+      dueTime: string;
+      priority: TaskPriority;
+      category: string;
+      subtasks: SubtaskItem[];
+      reminderEnabled: boolean;
+    }
+  ) => Promise<void>;
   onToggleTask: (task: TaskItem) => Promise<void>;
   onToggleSubtask: (task: TaskItem, subtaskId: string) => Promise<void>;
   onRescheduleTask: (task: TaskItem, newDate: string) => Promise<void>;
@@ -35,6 +56,7 @@ interface TasksViewProps {
 export const TasksView: React.FC<TasksViewProps> = ({
   tasks,
   onCreateTask,
+  onUpdateTask,
   onToggleTask,
   onToggleSubtask,
   onRescheduleTask,
@@ -46,11 +68,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState(today);
-  const [dueTime] = useState('');
+  const [dueTime, setDueTime] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [category, setCategory] = useState('study');
   const [subtaskDraft, setSubtaskDraft] = useState('');
@@ -60,6 +83,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   const [openRescheduleId, setOpenRescheduleId] = useState<string | null>(null);
   const [rescheduleDates, setRescheduleDates] = useState<Record<string, string>>({});
+  const [historyTask, setHistoryTask] = useState<TaskItem | null>(null);
 
   const pendingCount = tasks.filter((t) => t.status === 'pending').length;
   const overdueCount = tasks.filter((t) => isTaskOverdue(t, today)).length;
@@ -80,6 +104,32 @@ export const TasksView: React.FC<TasksViewProps> = ({
     return true;
   });
 
+  const resetForm = () => {
+    setEditingTask(null);
+    setTitle('');
+    setDescription('');
+    setDueDate(today);
+    setDueTime('');
+    setPriority('medium');
+    setCategory('study');
+    setSubtasks([]);
+    setSubtaskDraft('');
+    setReminderEnabled(true);
+  };
+
+  const startEditTask = (task: TaskItem) => {
+    setEditingTask(task);
+    setTitle(task.title);
+    setDescription(task.description || '');
+    setDueDate(task.dueDate || today);
+    setDueTime(task.dueTime || '');
+    setPriority(task.priority);
+    setCategory(task.category);
+    setSubtasks(task.subtasks ? [...task.subtasks] : []);
+    setReminderEnabled(Boolean(task.reminderEnabled));
+    setShowForm(true);
+  };
+
   const handleAddSubtask = () => {
     const trimmed = subtaskDraft.trim();
     if (!trimmed) return;
@@ -95,7 +145,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     if (!title.trim()) return;
     setSubmitting(true);
     try {
-      await onCreateTask({
+      const payload = {
         title: title.trim(),
         description: description.trim(),
         dueDate,
@@ -104,10 +154,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
         category,
         subtasks,
         reminderEnabled,
-      });
-      setTitle('');
-      setDescription('');
-      setSubtasks([]);
+      };
+      if (editingTask) {
+        await onUpdateTask(editingTask, payload);
+      } else {
+        await onCreateTask(payload);
+      }
+      resetForm();
       setShowForm(false);
     } finally {
       setSubmitting(false);
@@ -181,7 +234,14 @@ export const TasksView: React.FC<TasksViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setShowForm((v) => !v)}
+            onClick={() => {
+              if (showForm && !editingTask) {
+                setShowForm(false);
+              } else {
+                resetForm();
+                setShowForm(true);
+              }
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -190,7 +250,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
         </div>
       </div>
 
-      {/* Create Task Form */}
+      {/* Create / Edit Task Form */}
       {showForm && (
         <form
           onSubmit={handleSubmit}
@@ -198,7 +258,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
         >
           <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
             <h3 className="text-base font-bold text-zinc-950 dark:text-white">
-              New Task
+              {editingTask ? 'Edit Task' : 'New Task'}
             </h3>
             <span className="text-xs text-zinc-500 dark:text-zinc-400">One-time to-do</span>
           </div>
@@ -219,16 +279,29 @@ export const TasksView: React.FC<TasksViewProps> = ({
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
-                Due Date
-              </label>
-              <input
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full px-3.5 py-2 min-h-[38px] text-sm rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                  Due Date
+                </label>
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  className="w-full px-3 py-2 min-h-[38px] text-sm rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                  Due Time (optional)
+                </label>
+                <input
+                  type="time"
+                  value={dueTime}
+                  onChange={(e) => setDueTime(e.target.value)}
+                  className="w-full px-3 py-2 min-h-[38px] text-sm rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white font-mono"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -305,9 +378,19 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 </button>
               </div>
               {subtasks.length > 0 && (
-                <ul className="space-y-1 text-xs text-zinc-600 dark:text-zinc-300 pt-1">
+                <ul className="space-y-1.5 text-xs text-zinc-600 dark:text-zinc-300 pt-1">
                   {subtasks.map((s) => (
-                    <li key={s.id}>• {s.title}</li>
+                    <li key={s.id} className="flex items-center justify-between gap-2">
+                      <span>• {s.title}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSubtasks((prev) => prev.filter((item) => item.id !== s.id))}
+                        className="text-zinc-400 hover:text-red-600"
+                        aria-label={`Remove ${s.title}`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </li>
                   ))}
                 </ul>
               )}
@@ -327,7 +410,10 @@ export const TasksView: React.FC<TasksViewProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={() => {
+                  resetForm();
+                  setShowForm(false);
+                }}
                 className="px-4 py-2 text-xs font-medium rounded-lg text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               >
                 Cancel
@@ -337,7 +423,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 disabled={submitting}
                 className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
               >
-                {submitting ? 'Saving...' : 'Save Task'}
+                {submitting ? 'Saving...' : editingTask ? 'Update Task' : 'Save Task'}
               </button>
             </div>
           </div>
@@ -353,7 +439,10 @@ export const TasksView: React.FC<TasksViewProps> = ({
             </p>
             <button
               type="button"
-              onClick={() => setShowForm(true)}
+              onClick={() => {
+                resetForm();
+                setShowForm(true);
+              }}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -408,7 +497,10 @@ export const TasksView: React.FC<TasksViewProps> = ({
                         {task.dueDate && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span>Due {task.dueDate}</span>
+                            <span>
+                              Due {task.dueDate}
+                              {task.dueTime ? ` at ${task.dueTime}` : ''}
+                            </span>
                           </>
                         )}
                         {overdue && (
@@ -435,7 +527,42 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {task.dueDate && task.status === 'pending' && (
+                      <a
+                        href={buildGoogleCalendarUrl(
+                          `[Task] ${task.title}`,
+                          task.dueDate,
+                          task.dueTime,
+                          task.description
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Add to Google Calendar"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        GCal
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => startEditTask(task)}
+                      aria-label={`Edit task ${task.title}`}
+                      title="Edit task"
+                      className="p-2 text-zinc-400 hover:text-blue-600 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHistoryTask(task)}
+                      aria-label={`Task history for ${task.title}`}
+                      title="View history"
+                      className="p-2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                    >
+                      <History className="w-4 h-4" />
+                    </button>
                     {task.status === 'pending' && (
                       <button
                         type="button"
@@ -509,6 +636,55 @@ export const TasksView: React.FC<TasksViewProps> = ({
           })
         )}
       </div>
+
+      {/* Task History Drawer/Modal (TSK-12) */}
+      {historyTask && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-w-md w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+                  Task Activity History
+                </h3>
+                <p className="text-xs text-zinc-500 truncate">{historyTask.title}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryTask(null)}
+                className="p-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                aria-label="Close history"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2 max-h-64 overflow-y-auto text-xs">
+              {(historyTask.history && historyTask.history.length > 0
+                ? historyTask.history
+                : [
+                    {
+                      at: historyTask.completedAt || `${historyTask.dueDate || today}`,
+                      action: `Status: ${historyTask.status} · Priority: ${historyTask.priority}`,
+                    },
+                  ]
+              ).map((entry, idx) => (
+                <div
+                  key={idx}
+                  className="py-2 border-b border-zinc-100 dark:border-zinc-800 last:border-b-0 flex items-center justify-between gap-2"
+                >
+                  <span className="text-zinc-800 dark:text-zinc-200">{entry.action}</span>
+                  <span className="font-mono text-[11px] text-zinc-400 shrink-0">
+                    {entry.at.slice(0, 16).replace('T', ' ')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
