@@ -1,0 +1,440 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public/community student profile without PII",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\.]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "avatarId": { "type": "string", "maxLength": 64 },
+        "collegeId": { "type": "string", "maxLength": 64 },
+        "collegeName": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 80 },
+        "hostel": { "type": "string", "maxLength": 80 },
+        "batch": { "type": "string", "maxLength": 40 },
+        "year": { "type": "string", "maxLength": 24 },
+        "goals": { "type": "array", "description": "Up to 10 personal improvement goals" },
+        "privacyLevel": { "type": "string", "enum": ["public", "friends", "private"] },
+        "showOnLeaderboard": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["student", "creator", "moderator", "organiser", "admin"] },
+        "xp": { "type": "number" },
+        "level": { "type": "number" },
+        "coins": { "type": "number" },
+        "streakBest": { "type": "number" },
+        "unlockedItems": { "type": "array" },
+        "badges": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "displayName", "privacyLevel", "showOnLeaderboard", "role", "xp", "level", "coins", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Private user PII and settings isolated from public reads",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "accountStatus": { "type": "string", "enum": ["active", "deactivated", "suspended"] },
+        "accessibility": { "type": "object" },
+        "notificationPrefs": { "type": "object" },
+        "quietHours": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "accountStatus", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "One-time task tracked separately from recurring habits",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "dueTime": { "type": "string", "maxLength": 16 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "category": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["pending", "completed"] },
+        "subtasks": { "type": "array" },
+        "reminderEnabled": { "type": "boolean" },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "priority", "category", "status", "createdAt", "updatedAt"]
+    },
+    "Habit": {
+      "title": "Habit",
+      "description": "Recurring or measurable habit with explicit unit and target",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 40 },
+        "habitMode": { "type": "string", "enum": ["build", "reduce"] },
+        "scheduleType": { "type": "string", "enum": ["daily", "weekly", "selected_days", "flexible_weekly"] },
+        "selectedDays": { "type": "array" },
+        "weeklyTarget": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "targetValue": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "minCompletion": { "type": "number" },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "privacy": { "type": "string", "enum": ["private", "friends", "public"] },
+        "status": { "type": "string", "enum": ["active", "paused", "archived"] },
+        "stackedAfterId": { "type": "string", "maxLength": 128 },
+        "currentStreak": { "type": "number" },
+        "bestStreak": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "category", "habitMode", "scheduleType", "targetValue", "unit", "minCompletion", "difficulty", "privacy", "status", "createdAt", "updatedAt"]
+    },
+    "Routine": {
+      "title": "Routine",
+      "description": "Ordered group of habits performed sequentially",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "habitIds": { "type": "array" },
+        "reminderTime": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "habitIds", "createdAt", "updatedAt"]
+    },
+    "CheckIn": {
+      "title": "CheckIn",
+      "description": "Daily habit progress record keyed deterministically to prevent duplicates",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "habitId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 8, "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "status": { "type": "string", "enum": ["completed", "partial", "missed", "rest"] },
+        "value": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 32 },
+        "source": { "type": "string", "enum": ["manual", "routine", "offline_sync"] },
+        "xpAwarded": { "type": "number" },
+        "editHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "habitId", "dateKey", "status", "value", "unit", "source", "xpAwarded", "createdAt", "updatedAt"]
+    },
+    "XpLedger": {
+      "title": "XpLedger",
+      "description": "Immutable XP and coin award record enforcing one award per activity",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sourceType": { "type": "string", "enum": ["habit_checkin", "task_complete", "streak_bonus", "challenge_complete", "quest_complete", "milestone"] },
+        "sourceId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "xpDelta": { "type": "number" },
+        "coinsDelta": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 180 },
+        "dateKey": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sourceType", "sourceId", "xpDelta", "coinsDelta", "reason", "dateKey", "createdAt"]
+    },
+    "Challenge": {
+      "title": "Challenge",
+      "description": "Platform, student, or college-organiser challenge",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorRole": { "type": "string", "enum": ["platform", "student", "organiser"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "maxLength": 40 },
+        "targetValue": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "durationDays": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "inviteCode": { "type": "string", "maxLength": 24 },
+        "maxParticipants": { "type": "number" },
+        "verificationType": { "type": "string", "enum": ["self", "friend", "evidence", "organiser"] },
+        "rulesSummary": { "type": "string", "maxLength": 600 },
+        "collegeId": { "type": "string", "maxLength": 64 },
+        "sponsorName": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "completed", "flagged"] },
+        "participantCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorId", "creatorRole", "title", "category", "targetValue", "unit", "durationDays", "visibility", "verificationType", "rulesSummary", "status", "participantCount", "createdAt", "updatedAt"]
+    },
+    "ChallengeParticipant": {
+      "title": "ChallengeParticipant",
+      "description": "Participant state in a challenge",
+      "type": "object",
+      "properties": {
+        "challengeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 64 },
+        "username": { "type": "string", "maxLength": 32 },
+        "progressValue": { "type": "number" },
+        "completed": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["challengeId", "userId", "displayName", "progressValue", "completed", "joinedAt", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Friend request or accepted friendship between two students",
+      "type": "object",
+      "properties": {
+        "participants": { "type": "array" },
+        "requesterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterName": { "type": "string", "maxLength": 64 },
+        "recipientName": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "blocked"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participants", "requesterId", "recipientId", "status", "createdAt", "updatedAt"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "Private student group for shared accountability",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 400 },
+        "leaderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberIds": { "type": "array" },
+        "privacy": { "type": "string", "enum": ["private", "invite_only"] },
+        "sharedGoalTitle": { "type": "string", "maxLength": 120 },
+        "sharedGoalTarget": { "type": "number" },
+        "sharedGoalProgress": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "leaderId", "memberIds", "privacy", "createdAt", "updatedAt"]
+    },
+    "College": {
+      "title": "College",
+      "description": "Verified college community",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 80 },
+        "domain": { "type": "string", "maxLength": 80 },
+        "verified": { "type": "boolean" },
+        "memberCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "verified", "memberCount", "createdAt", "updatedAt"]
+    },
+    "CollegeOrganiser": {
+      "title": "CollegeOrganiser",
+      "description": "Organiser verification request and approval record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 64 },
+        "collegeId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "collegeName": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 80 },
+        "reason": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "collegeId", "status", "createdAt", "updatedAt"]
+    },
+    "CollegeAnnouncement": {
+      "title": "CollegeAnnouncement",
+      "description": "Official college announcement posted by an approved organiser",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "subCommunity": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "title", "body", "createdAt"]
+    },
+    "Competition": {
+      "title": "Competition",
+      "description": "Campus league or structured competition",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "scope": { "type": "string", "enum": ["individual", "friends", "group", "hostel", "department", "college", "inter_college"] },
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "collegeId": { "type": "string", "maxLength": 64 },
+        "rules": { "type": "string", "maxLength": 600 },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["open", "active", "completed"] },
+        "winnerName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "scope", "creatorId", "rules", "status", "createdAt", "updatedAt"]
+    },
+    "VerificationSubmission": {
+      "title": "VerificationSubmission",
+      "description": "Challenge completion evidence and appeal record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "challengeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "challengeTitle": { "type": "string", "maxLength": 140 },
+        "evidenceNote": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "appealed"] },
+        "appealReason": { "type": "string", "maxLength": 500 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "challengeId", "status", "createdAt", "updatedAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User abuse report or content complaint",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["challenge", "user", "group", "community", "submission"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 600 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "resolved", "dismissed"] },
+        "resolutionNote": { "type": "string", "maxLength": 500 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "Reward": {
+      "title": "Reward",
+      "description": "Virtual or confirmed sponsored reward item",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "type": { "type": "string", "enum": ["virtual_item", "avatar_pack", "sponsored_reward"] },
+        "costCoins": { "type": "number" },
+        "sponsorName": { "type": "string", "maxLength": 80 },
+        "fulfilmentConfirmed": { "type": "boolean" },
+        "expiresAt": { "type": "string", "maxLength": 32 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "type", "costCoins", "fulfilmentConfirmed", "active", "createdAt"]
+    },
+    "Redemption": {
+      "title": "Redemption",
+      "description": "Claimed reward and fulfilment status",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rewardId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "rewardTitle": { "type": "string", "maxLength": 120 },
+        "costCoins": { "type": "number" },
+        "fulfilmentStatus": { "type": "string", "enum": ["unlocked", "claimed", "fulfilled", "pending_verification"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "rewardId", "rewardTitle", "costCoins", "fulfilmentStatus", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User reminder or social notification",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["habit", "task", "challenge", "social", "achievement", "community"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 400 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "title", "body", "read", "createdAt"]
+    },
+    "GroupPost": {
+      "title": "GroupPost",
+      "description": "Activity post inside a private accountability group",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "postType": { "type": "string", "enum": ["update", "achievement", "goal"] },
+        "cheersCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "message", "postType", "cheersCount", "createdAt"]
+    },
+    "CompetitionEntry": {
+      "title": "CompetitionEntry",
+      "description": "Participant or team entry in a competition",
+      "type": "object",
+      "properties": {
+        "participantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participantName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "teamName": { "type": "string", "maxLength": 80 },
+        "score": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantId", "participantName", "score", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative action log",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 80 },
+        "targetType": { "type": "string", "maxLength": 40 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "action", "targetType", "targetId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Student public/community profile" },
+    "/users/{userId}/private/{docId}": { "schema": { "$ref": "#/entities/UserPrivateInfo" }, "description": "Isolated PII & preferences" },
+    "/tasks/{taskId}": { "schema": { "$ref": "#/entities/Task" }, "description": "One-time tasks" },
+    "/habits/{habitId}": { "schema": { "$ref": "#/entities/Habit" }, "description": "Recurring & measurable habits" },
+    "/routines/{routineId}": { "schema": { "$ref": "#/entities/Routine" }, "description": "Ordered habit routines" },
+    "/checkins/{checkinId}": { "schema": { "$ref": "#/entities/CheckIn" }, "description": "Idempotent daily habit check-ins" },
+    "/xpLedger/{ledgerId}": { "schema": { "$ref": "#/entities/XpLedger" }, "description": "Idempotent XP and coin award ledger" },
+    "/challenges/{challengeId}": { "schema": { "$ref": "#/entities/Challenge" }, "description": "Platform, student, and college challenges" },
+    "/challengeParticipants/{partId}": { "schema": { "$ref": "#/entities/ChallengeParticipant" }, "description": "Challenge membership & progress" },
+    "/friendships/{friendshipId}": { "schema": { "$ref": "#/entities/Friendship" }, "description": "Friendships and friend requests" },
+    "/groups/{groupId}": { "schema": { "$ref": "#/entities/Group" }, "description": "Private accountability groups" },
+    "/groups/{groupId}/feed/{postId}": { "schema": { "$ref": "#/entities/GroupPost" }, "description": "Group activity feed posts" },
+    "/colleges/{collegeId}": { "schema": { "$ref": "#/entities/College" }, "description": "Verified college communities" },
+    "/colleges/{collegeId}/organisers/{userId}": { "schema": { "$ref": "#/entities/CollegeOrganiser" }, "description": "Organiser verification & approval" },
+    "/colleges/{collegeId}/announcements/{annId}": { "schema": { "$ref": "#/entities/CollegeAnnouncement" }, "description": "College announcements" },
+    "/competitions/{compId}": { "schema": { "$ref": "#/entities/Competition" }, "description": "Campus leagues & competitions" },
+    "/competitions/{compId}/entries/{entryId}": { "schema": { "$ref": "#/entities/CompetitionEntry" }, "description": "Competition entries" },
+    "/verificationSubmissions/{subId}": { "schema": { "$ref": "#/entities/VerificationSubmission" }, "description": "Challenge evidence & appeals" },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/Report" }, "description": "Abuse reports & complaints" },
+    "/rewards/{rewardId}": { "schema": { "$ref": "#/entities/Reward" }, "description": "Rewards catalogue" },
+    "/redemptions/{redemptionId}": { "schema": { "$ref": "#/entities/Redemption" }, "description": "User reward redemptions" },
+    "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User notifications" },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable admin audit logs" }
+  }
+}

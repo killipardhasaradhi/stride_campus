@@ -1,0 +1,6 @@
+{
+  "name": "StrideCampus",
+  "description": "Student Habit & Challenge Platform combining one-time tasks, measurable habits, routines, social challenges, college communities, competitions, fair XP progression, and personal analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
