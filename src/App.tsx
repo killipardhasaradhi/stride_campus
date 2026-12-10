@@ -62,6 +62,7 @@ import {
   ChallengeCreatorRole,
   ChallengeInviteItem,
   ChallengeItem,
+  ChallengeNudgeItem,
   ChallengeParticipant,
   CheckInEditRecord,
   CheckInRecord,
@@ -84,6 +85,7 @@ import {
   ReportItem,
   RewardItem,
   RoutineItem,
+  SmartSocialAlert,
   SubtaskItem,
   SupportTicketItem,
   TaskItem,
@@ -113,6 +115,13 @@ import {
   getTaskXpValue,
   xpProgressInCurrentLevel,
 } from './engines/gamificationEngine';
+import { buildSmartSocialAlerts } from './engines/socialAlertEngine';
+import {
+  clearPendingChallengeLink,
+  readPendingChallengeLink,
+  savePendingChallengeLink,
+} from './hooks/usePWAInstall';
+import { StoryCardPayload } from './lib/storyCardGenerator';
 import { TodayView } from './components/TodayView';
 import { TasksView } from './components/TasksView';
 import { HabitFormPayload, HabitsRoutinesView } from './components/HabitsRoutinesView';
@@ -125,6 +134,9 @@ import { AccountNotificationsView } from './components/AccountNotificationsView'
 import { AdminModerationView } from './components/AdminModerationView';
 import { OnboardingView, SignInView } from './components/AuthOnboardingView';
 import { BrandLockup, BrandLogo } from './components/BrandLogo';
+import { HomeWidgetView } from './components/HomeWidgetView';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { ShareAchievementModal } from './components/ShareAchievementModal';
 import { UserAvatar } from './components/UserAvatar';
 
 type NavTab =
@@ -194,6 +206,25 @@ export default function App() {
   const [allOrganiserRequests, setAllOrganiserRequests] = useState<OrganiserRequestItem[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
 
+  // Viral Sharing, Widget Mode, Nudges & Animated XP State
+  const [isWidgetMode, setIsWidgetMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('mode') === 'widget';
+  });
+  const [initialRoomChallengeId, setInitialRoomChallengeId] = useState<string | null>(null);
+  const [roomParticipantsMap, setRoomParticipantsMap] = useState<
+    Record<string, ChallengeParticipant[]>
+  >({});
+  const [challengeNudges, setChallengeNudges] = useState<ChallengeNudgeItem[]>([]);
+  const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>([]);
+  const [lastXpGain, setLastXpGain] = useState<{
+    id: number;
+    xp: number;
+    coins: number;
+    label: string;
+  } | null>(null);
+  const [shareStoryPayload, setShareStoryPayload] = useState<StoryCardPayload | null>(null);
+
   const [currentSessionId] = useState<string>(() => {
     const key = 'stridecampus_session_id';
     const existing = typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
@@ -226,6 +257,35 @@ export default function App() {
     const timer = window.setTimeout(() => setToast(null), 4500);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    if (!lastXpGain) return;
+    const timer = window.setTimeout(() => setLastXpGain(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [lastXpGain]);
+
+  // Capture WhatsApp/Challenge deep-link params & widget/tab URL params before auth redirects
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const chParam = params.get('challenge');
+    const joinParam = params.get('join');
+    const tabParam = params.get('tab');
+    const modeParam = params.get('mode');
+    if (modeParam === 'widget') {
+      setIsWidgetMode(true);
+    }
+    if (tabParam && ['today', 'habits', 'tasks', 'challenges', 'social', 'campus', 'rewards', 'analytics', 'notifications', 'account'].includes(tabParam)) {
+      setActiveTab(tabParam as NavTab);
+    }
+    if (chParam || joinParam) {
+      savePendingChallengeLink({
+        challengeId: chParam || undefined,
+        joinCode: joinParam || undefined,
+        capturedAt: new Date().toISOString(),
+      });
+    }
+  }, []);
 
   // Monitor Online/Offline Status
   useEffect(() => {
@@ -350,6 +410,8 @@ export default function App() {
           sessionsSnap,
           ticketsSnap,
           reportsSnap,
+          inNudgesSnap,
+          outNudgesSnap,
         ] = await Promise.all([
           getDocs(query(collection(db, 'tasks'), where('ownerId', '==', user.uid), limit(100))),
           getDocs(query(collection(db, 'habits'), where('ownerId', '==', user.uid), limit(100))),
@@ -416,6 +478,20 @@ export default function App() {
           adminFlag
             ? getDocs(query(collection(db, 'reports'), limit(80)))
             : getDocs(query(collection(db, 'reports'), where('reporterId', '==', user.uid), limit(50))),
+          getDocs(
+            query(
+              collection(db, 'challengeNudges'),
+              where('recipientId', '==', user.uid),
+              limit(30)
+            )
+          ),
+          getDocs(
+            query(
+              collection(db, 'challengeNudges'),
+              where('senderId', '==', user.uid),
+              limit(30)
+            )
+          ),
         ]);
 
         setTasks(tasksSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TaskItem, 'id'>) })));
@@ -540,6 +616,11 @@ export default function App() {
         setReports(
           reportsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ReportItem, 'id'>) }))
         );
+        const nudgeMap = new Map<string, ChallengeNudgeItem>();
+        [...inNudgesSnap.docs, ...outNudgesSnap.docs].forEach((d) => {
+          nudgeMap.set(d.id, { id: d.id, ...(d.data() as Omit<ChallengeNudgeItem, 'id'>) });
+        });
+        setChallengeNudges(Array.from(nudgeMap.values()));
 
         // Register or touch active browser session cleanly
         const loadedSessions = sessionsSnap.docs.map((d) => ({
@@ -581,13 +662,56 @@ export default function App() {
           setSessions(loadedSessions);
         }
 
-        // Check URL ?join= invite code param
-        const joinParam =
-          typeof window !== 'undefined'
-            ? new URLSearchParams(window.location.search).get('join')
-            : null;
-        if (joinParam) {
-          setActiveTab('challenges');
+        // Resolve deep-linked Challenge Room (?challenge= & ?join= saved across PWA install/sign-in)
+        const pendingLink = readPendingChallengeLink();
+        const urlParams =
+          typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+        const targetChallengeId = urlParams?.get('challenge') || pendingLink?.challengeId;
+        const targetJoinCode = urlParams?.get('join') || pendingLink?.joinCode;
+
+        if (targetChallengeId || targetJoinCode) {
+          let resolvedCh: ChallengeItem | null = null;
+          if (targetChallengeId) {
+            const byId = await getDoc(doc(db, 'challenges', targetChallengeId));
+            if (byId.exists()) {
+              resolvedCh = { id: byId.id, ...(byId.data() as Omit<ChallengeItem, 'id'>) };
+            }
+          }
+          if (!resolvedCh && targetJoinCode) {
+            const codeSnap = await getDocs(
+              query(collection(db, 'challenges'), where('inviteCode', '==', targetJoinCode), limit(1))
+            );
+            if (!codeSnap.empty) {
+              const d = codeSnap.docs[0];
+              resolvedCh = { id: d.id, ...(d.data() as Omit<ChallengeItem, 'id'>) };
+            } else {
+              const fallbackSnap = await getDoc(doc(db, 'challenges', targetJoinCode));
+              if (fallbackSnap.exists()) {
+                resolvedCh = {
+                  id: fallbackSnap.id,
+                  ...(fallbackSnap.data() as Omit<ChallengeItem, 'id'>),
+                };
+              }
+            }
+          }
+          if (resolvedCh) {
+            const finalCh = resolvedCh;
+            setChallenges((prev) =>
+              prev.some((c) => c.id === finalCh.id) ? prev : [finalCh, ...prev]
+            );
+            setIsWidgetMode(false);
+            setActiveTab('challenges');
+            setInitialRoomChallengeId(finalCh.id);
+          } else {
+            setActiveTab('challenges');
+          }
+          clearPendingChallengeLink();
+          if (typeof window !== 'undefined' && (urlParams?.has('challenge') || urlParams?.has('join'))) {
+            const cleaned = new URL(window.location.href);
+            cleaned.searchParams.delete('challenge');
+            cleaned.searchParams.delete('join');
+            window.history.replaceState({}, '', cleaned.toString());
+          }
         }
 
         if (adminFlag) {
@@ -1102,6 +1226,7 @@ export default function App() {
             },
             ...prev,
           ]);
+          setLastXpGain({ id: Date.now(), xp: res.xpDelta, coins: res.coinsDelta, label: task.title });
           showToast(`Task completed · +${res.xpDelta} XP & +${res.coinsDelta} coins`);
         } else {
           showToast('Task marked completed.');
@@ -1512,6 +1637,12 @@ export default function App() {
                 },
                 ...prev,
               ]);
+              setLastXpGain({
+                id: Date.now(),
+                xp: xpRes.xpDelta,
+                coins: xpRes.coinsDelta,
+                label: habit.title,
+              });
               showToast(`${habit.title} logged · +${xpRes.xpDelta} XP & +${xpRes.coinsDelta} coins`);
             } else {
               showToast(`${habit.title} logged (daily XP cap ${DAILY_XP_CAP} reached).`);
@@ -1559,6 +1690,29 @@ export default function App() {
           });
           updatedProfile = { ...profile, streakBest: bestStreak };
           setProfile(updatedProfile);
+        }
+
+        if (
+          (status === 'completed' || status === 'partial') &&
+          [7, 14, 21, 30, 50, 100].includes(currentStreak) &&
+          currentStreak > (habit.currentStreak || 0)
+        ) {
+          setShareStoryPayload({
+            kind: 'streak',
+            title: `${currentStreak}-Day ${habit.title} Streak`,
+            subtitle: 'Habit Milestone Unlocked',
+            statLabel: 'CONSISTENT DAYS',
+            statValue: `${currentStreak} DAYS`,
+            footerLabel: 'Keep building daily habits on StrideCampus',
+            displayName: updatedProfile.displayName,
+            username: updatedProfile.username,
+            collegeName: updatedProfile.collegeName,
+            avatarId: updatedProfile.avatarId,
+            photoDataUrl: updatedProfile.photoDataUrl,
+            level: updatedProfile.level,
+            xp: updatedProfile.xp,
+            inviteUrl: typeof window !== 'undefined' ? window.location.origin : '',
+          });
         }
 
         await evaluateBadges(
@@ -1858,14 +2012,103 @@ export default function App() {
             level: Math.floor((profile.xp + res.xpDelta) / 150) + 1,
           };
           setProfile(updatedProfile);
+          setLastXpGain({
+            id: Date.now(),
+            xp: res.xpDelta,
+            coins: res.coinsDelta,
+            label: ch.title,
+          });
         }
         await evaluateBadges(updatedProfile, checkins, tasks, nextParts, false);
-        showToast('Challenge completed! Certificate unlocked.');
+        setShareStoryPayload({
+          kind: 'challenge',
+          title: ch.title,
+          subtitle: 'Challenge Completed',
+          statLabel: 'GOAL CRUSHED',
+          statValue: `${ch.targetValue} ${ch.unit}`,
+          footerLabel: 'Join this challenge room on StrideCampus',
+          displayName: updatedProfile.displayName,
+          username: updatedProfile.username,
+          collegeName: updatedProfile.collegeName,
+          avatarId: updatedProfile.avatarId,
+          photoDataUrl: updatedProfile.photoDataUrl,
+          level: updatedProfile.level,
+          xp: updatedProfile.xp,
+          inviteUrl:
+            typeof window !== 'undefined'
+              ? `${window.location.origin}/?challenge=${encodeURIComponent(ch.id)}&join=${encodeURIComponent(ch.inviteCode || ch.id)}`
+              : '',
+        });
+        showToast('Challenge completed! Story card & certificate unlocked.');
       } else {
         showToast(`Progress updated for "${ch.title}".`);
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `challengeParticipants/${partId}`);
+    }
+  };
+
+  const handleLoadRoomParticipants = useCallback(async (challengeId: string) => {
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, 'challengeParticipants'),
+          where('challengeId', '==', challengeId),
+          limit(50)
+        )
+      );
+      const list: ChallengeParticipant[] = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ChallengeParticipant, 'id'>),
+      }));
+      setRoomParticipantsMap((prev) => ({ ...prev, [challengeId]: list }));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'challengeParticipants');
+    }
+  }, []);
+
+  const handleSendChallengeNudge = async (
+    ch: ChallengeItem,
+    participant: ChallengeParticipant
+  ) => {
+    if (!profile || participant.userId === profile.uid) return;
+    const dateKey = todayDateKey();
+    const nudgeId = sanitizeId(`ndg_${ch.id}_${profile.uid}_${participant.userId}_${dateKey}`);
+    const message = `${profile.displayName} poked you to log today's progress in "${ch.title}"!`;
+    try {
+      await setDoc(doc(db, 'challengeNudges', nudgeId), {
+        challengeId: ch.id,
+        challengeTitle: ch.title,
+        senderId: profile.uid,
+        senderName: profile.displayName,
+        recipientId: participant.userId,
+        recipientName: participant.displayName,
+        dateKey,
+        message,
+        acknowledged: false,
+        createdAt: serverTimestamp(),
+      });
+      setChallengeNudges((prev) => {
+        if (prev.some((n) => n.id === nudgeId)) return prev;
+        return [
+          {
+            id: nudgeId,
+            challengeId: ch.id,
+            challengeTitle: ch.title,
+            senderId: profile.uid,
+            senderName: profile.displayName,
+            recipientId: participant.userId,
+            recipientName: participant.displayName,
+            dateKey,
+            message,
+            acknowledged: false,
+          },
+          ...prev,
+        ];
+      });
+      showToast(`Nudge sent to ${participant.displayName}!`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `challengeNudges/${nudgeId}`);
     }
   };
 
@@ -3057,6 +3300,39 @@ export default function App() {
     return raw || 'Unable to complete authentication.';
   };
 
+  const smartAlerts = useMemo<SmartSocialAlert[]>(() => {
+    if (!profile) return [];
+    const raw = buildSmartSocialAlerts({
+      profile,
+      publicStudents,
+      friendships,
+      challenges,
+      participations,
+      nudges: challengeNudges,
+      habits,
+      checkins,
+    });
+    return raw.filter((a) => !dismissedAlertIds.includes(a.id));
+  }, [
+    profile,
+    publicStudents,
+    friendships,
+    challenges,
+    participations,
+    challengeNudges,
+    habits,
+    checkins,
+    dismissedAlertIds,
+  ]);
+
+  const sentNudgesToday = useMemo(() => {
+    if (!profile) return [];
+    const today = todayDateKey();
+    return challengeNudges
+      .filter((n) => n.senderId === profile.uid && n.dateKey === today)
+      .map((n) => `${n.challengeId}_${n.recipientId}`);
+  }, [challengeNudges, profile]);
+
   // --- Auth Gate Render ---
   if (!authReady) {
     return (
@@ -3278,6 +3554,101 @@ export default function App() {
       organiserRequest.collegeId === profile.collegeId) ||
       isAdminUser
   );
+
+  const handleDismissAlert = async (alert: SmartSocialAlert) => {
+    setDismissedAlertIds((prev) => [...prev, alert.id]);
+    if (alert.kind === 'social_nudge' && alert.id.startsWith('nudge_')) {
+      const nudgeId = alert.id.slice('nudge_'.length);
+      try {
+        await updateDoc(doc(db, 'challengeNudges', nudgeId), { acknowledged: true });
+        setChallengeNudges((prev) =>
+          prev.map((n) => (n.id === nudgeId ? { ...n, acknowledged: true } : n))
+        );
+      } catch {
+        // Already dismissed locally
+      }
+    }
+  };
+
+  const handleOpenAlertTarget = (alert: SmartSocialAlert) => {
+    if (alert.challengeId) {
+      setInitialRoomChallengeId(alert.challengeId);
+    }
+    setActiveTab(alert.targetTab as NavTab);
+  };
+
+  const handleOpenStreakStoryCard = (habit?: HabitItem) => {
+    const targetHabit =
+      habit ||
+      [...habits]
+        .filter((h) => (h.currentStreak || 0) >= 7)
+        .sort((a, b) => (b.currentStreak || 0) - (a.currentStreak || 0))[0];
+    const streakDays = targetHabit?.currentStreak || profile.streakBest || 7;
+    setShareStoryPayload({
+      kind: 'streak',
+      title: targetHabit
+        ? `${streakDays}-Day ${targetHabit.title} Streak`
+        : `${streakDays}-Day Personal Best Streak`,
+      subtitle: 'Habit Streak Milestone',
+      statLabel: 'CONSISTENT DAYS',
+      statValue: `${streakDays} DAYS`,
+      footerLabel: 'Track your daily habits with friends on StrideCampus',
+      displayName: profile.displayName,
+      username: profile.username,
+      collegeName: profile.collegeName,
+      avatarId: profile.avatarId,
+      photoDataUrl: profile.photoDataUrl,
+      level: profile.level,
+      xp: profile.xp,
+      inviteUrl: typeof window !== 'undefined' ? window.location.origin : '',
+    });
+  };
+
+  const handleOpenChallengeStoryCard = (ch: ChallengeItem, completed = false) => {
+    const part = participations.find((p) => p.challengeId === ch.id);
+    setShareStoryPayload({
+      kind: 'challenge',
+      title: ch.title,
+      subtitle: completed ? 'Challenge Completed' : 'Challenge Room Invite',
+      statLabel: completed ? 'GOAL ACHIEVED' : 'TARGET GOAL',
+      statValue: completed
+        ? `${part?.progressValue ?? ch.targetValue} ${ch.unit}`
+        : `${ch.targetValue} ${ch.unit}`,
+      footerLabel: 'Open direct challenge link on StrideCampus',
+      displayName: profile.displayName,
+      username: profile.username,
+      collegeName: profile.collegeName,
+      avatarId: profile.avatarId,
+      photoDataUrl: profile.photoDataUrl,
+      level: profile.level,
+      xp: profile.xp,
+      inviteUrl:
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/?challenge=${encodeURIComponent(ch.id)}&join=${encodeURIComponent(ch.inviteCode || ch.id)}`
+          : '',
+    });
+  };
+
+  if (isWidgetMode) {
+    return (
+      <HomeWidgetView
+        profile={profile}
+        habits={habits}
+        checkins={checkins}
+        xpLedger={xpLedger}
+        lastXpGain={lastXpGain}
+        onLogHabit={handleLogHabit}
+        onOpenFullApp={() => {
+          setIsWidgetMode(false);
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('mode');
+            window.history.replaceState({}, '', url.toString());
+          }
+        }}
+      />
+    );
+  }
 
   type NavGroup = 'workspace' | 'community' | 'insights';
 
@@ -3579,6 +3950,8 @@ export default function App() {
               </div>
             </div>
 
+            <PWAInstallButton compact showGuideEvenIfUnsupported={false} />
+
             <button
               type="button"
               onClick={() =>
@@ -3600,9 +3973,9 @@ export default function App() {
               className="relative p-2 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors"
             >
               <Bell className="w-4 h-4" />
-              {unreadNotifCount > 0 && (
+              {unreadNotifCount + smartAlerts.length > 0 && (
                 <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-red-600 text-white text-[9px] font-mono font-bold flex items-center justify-center">
-                  {unreadNotifCount}
+                  {unreadNotifCount + smartAlerts.length}
                 </span>
               )}
             </button>
@@ -3663,6 +4036,12 @@ export default function App() {
               joinedChallengesCount={participations.length}
               notificationPrefs={privateInfo?.notificationPrefs}
               quietHours={privateInfo?.quietHours}
+              smartAlerts={smartAlerts}
+              lastXpGain={lastXpGain}
+              onDismissAlert={(alert) => void handleDismissAlert(alert)}
+              onOpenAlertTarget={handleOpenAlertTarget}
+              onOpenWidgetMode={() => setIsWidgetMode(true)}
+              onShareStreakCard={handleOpenStreakStoryCard}
               onToggleTask={handleToggleTask}
               onLogHabit={handleLogHabit}
               onRunRoutine={handleRunRoutine}
@@ -3699,6 +4078,7 @@ export default function App() {
               onUpdateRoutineOrder={handleUpdateRoutineOrder}
               onRunRoutine={handleRunRoutine}
               onLogHabit={handleLogHabit}
+              onShareStreakCard={handleOpenStreakStoryCard}
             />
           )}
 
@@ -3718,6 +4098,13 @@ export default function App() {
                   return publicStudents.find((s) => s.uid === otherId);
                 })
                 .filter((u): u is UserProfile => Boolean(u))}
+              roomParticipantsMap={roomParticipantsMap}
+              sentNudgesToday={sentNudgesToday}
+              initialRoomChallengeId={initialRoomChallengeId}
+              onClearInitialRoom={() => setInitialRoomChallengeId(null)}
+              onLoadRoomParticipants={handleLoadRoomParticipants}
+              onSendChallengeNudge={handleSendChallengeNudge}
+              onOpenShareCard={handleOpenChallengeStoryCard}
               isApprovedOrganiser={isApprovedOrganiser}
               onCreateChallenge={handleCreateChallenge}
               onJoinChallenge={handleJoinChallenge}
@@ -3820,9 +4207,13 @@ export default function App() {
               isAdmin={isAdminUser}
               privateInfo={privateInfo}
               notifications={notifications}
+              smartAlerts={smartAlerts}
               sessions={sessions}
               currentSessionId={currentSessionId}
               supportTickets={supportTickets.filter((t) => t.userId === profile.uid)}
+              onOpenAlertTarget={handleOpenAlertTarget}
+              onDismissAlert={(alert) => void handleDismissAlert(alert)}
+              onOpenWidgetMode={() => setIsWidgetMode(true)}
               onMarkNotificationRead={handleMarkNotificationRead}
               onSaveProfile={handleSaveProfile}
               onSavePreferences={handleSavePreferences}
@@ -3860,6 +4251,14 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {/* Shareable Achievement Story / WhatsApp Status Card Modal */}
+      {shareStoryPayload && (
+        <ShareAchievementModal
+          payload={shareStoryPayload}
+          onClose={() => setShareStoryPayload(null)}
+        />
+      )}
 
       {/* Mobile Bottom Navigation Bar (Instagram / YouTube Style) */}
       <nav

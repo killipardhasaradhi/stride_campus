@@ -1,21 +1,27 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Award,
+  BellRing,
   Camera,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
+  DoorOpen,
   Flag,
+  MessageCircle,
   Plus,
   Printer,
   Search,
   Send,
+  Share2,
   ShieldCheck,
   Sparkles,
   Target,
   UserCheck,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   ChallengeCreatorRole,
@@ -27,6 +33,7 @@ import {
   VerificationType,
 } from '../types/platform';
 import { STUDENT_CATEGORIES } from '../lib/catalog';
+import { computeChallengeRemainingHours } from '../engines/socialAlertEngine';
 import { UserAvatar } from './UserAvatar';
 import { processEvidenceImageFile } from '../lib/imageUtils';
 
@@ -39,6 +46,16 @@ interface ChallengesViewProps {
   peerSubmissions?: VerificationSubmission[];
   challengeInvites?: ChallengeInviteItem[];
   friends?: UserProfile[];
+  roomParticipantsMap?: Record<string, ChallengeParticipant[]>;
+  sentNudgesToday?: string[];
+  initialRoomChallengeId?: string | null;
+  onClearInitialRoom?: () => void;
+  onLoadRoomParticipants?: (challengeId: string) => Promise<void>;
+  onSendChallengeNudge?: (
+    challenge: ChallengeItem,
+    participant: ChallengeParticipant
+  ) => Promise<void>;
+  onOpenShareCard?: (challenge: ChallengeItem, completed?: boolean) => void;
   isApprovedOrganiser: boolean;
   onCreateChallenge: (payload: {
     title: string;
@@ -97,6 +114,13 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
   peerSubmissions = [],
   challengeInvites = [],
   friends = [],
+  roomParticipantsMap = {},
+  sentNudgesToday = [],
+  initialRoomChallengeId = null,
+  onClearInitialRoom,
+  onLoadRoomParticipants,
+  onSendChallengeNudge,
+  onOpenShareCard,
   isApprovedOrganiser,
   onCreateChallenge,
   onJoinChallenge,
@@ -114,6 +138,9 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [previewChallenge, setPreviewChallenge] = useState<ChallengeItem | null>(null);
+  const [roomChallenge, setRoomChallenge] = useState<ChallengeItem | null>(null);
+  const [roomLoading, setRoomLoading] = useState(false);
+  const [nudgingKey, setNudgingKey] = useState<string | null>(null);
   const [certificateChallenge, setCertificateChallenge] = useState<ChallengeItem | null>(null);
   const [inviteModalChallenge, setInviteModalChallenge] = useState<ChallengeItem | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -175,9 +202,45 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
     return true;
   });
 
-  const handleCopyInviteLink = async (ch: ChallengeItem) => {
+  const buildChallengeDeepLink = (ch: ChallengeItem) => {
     const code = ch.inviteCode || ch.id;
-    const url = `${window.location.origin}/?join=${encodeURIComponent(code)}`;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    return `${origin}/?challenge=${encodeURIComponent(ch.id)}&join=${encodeURIComponent(code)}`;
+  };
+
+  const buildWhatsAppShareUrl = (ch: ChallengeItem) => {
+    const link = buildChallengeDeepLink(ch);
+    const text = `Join "${ch.title}" on StrideCampus (${ch.targetValue} ${ch.unit} · ${ch.durationDays}d)! Enter Challenge Room: ${link}`;
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+  };
+
+  const openChallengeRoom = async (ch: ChallengeItem) => {
+    setRoomChallenge(ch);
+    if (onLoadRoomParticipants) {
+      setRoomLoading(true);
+      try {
+        await onLoadRoomParticipants(ch.id);
+      } finally {
+        setRoomLoading(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!initialRoomChallengeId) return;
+    const target = challenges.find((c) => c.id === initialRoomChallengeId);
+    if (target) {
+      setRoomChallenge(target);
+      if (onLoadRoomParticipants) {
+        setRoomLoading(true);
+        void onLoadRoomParticipants(target.id).finally(() => setRoomLoading(false));
+      }
+      onClearInitialRoom?.();
+    }
+  }, [initialRoomChallengeId, challenges, onLoadRoomParticipants, onClearInitialRoom]);
+
+  const handleCopyInviteLink = async (ch: ChallengeItem) => {
+    const url = buildChallengeDeepLink(ch);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(ch.id);
@@ -851,20 +914,316 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs text-zinc-500">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
               <span>@{profile.username}</span>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 print:hidden"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                Print Certificate
-              </button>
+              <div className="flex items-center gap-2 print:hidden">
+                {onOpenShareCard && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = certificateChallenge;
+                      setCertificateChallenge(null);
+                      onOpenShareCard(target, true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    Share Story Card
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print Certificate
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
+
+      {/* Challenge Room Modal: Deep link, Live Roster & Friend Nudges */}
+      {roomChallenge && (() => {
+        const roomPart = joinedMap.get(roomChallenge.id);
+        const participants = [...(roomParticipantsMap[roomChallenge.id] || [])].sort(
+          (a, b) => b.progressValue - a.progressValue
+        );
+        const hoursLeft = computeChallengeRemainingHours(roomChallenge);
+        const isUrgent = hoursLeft !== null && hoursLeft > 0 && hoursLeft <= 3;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/65 backdrop-blur-xs p-4 overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="challenge-room-title"
+          >
+            <div className="max-w-xl w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden my-auto">
+              <div className="px-5 py-4 border-b border-zinc-100 dark:border-zinc-800 flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-semibold text-blue-600 dark:text-blue-400">
+                      Challenge Room
+                    </span>
+                    <span className="text-zinc-400">·</span>
+                    <span className="capitalize text-zinc-500 dark:text-zinc-400">
+                      {roomChallenge.category} · {roomChallenge.durationDays}d
+                    </span>
+                    {hoursLeft !== null && hoursLeft > 0 && hoursLeft <= 24 && (
+                      <span
+                        className={`inline-flex items-center gap-1 font-semibold tabular-nums ${
+                          isUrgent
+                            ? 'text-red-600 dark:text-red-400'
+                            : 'text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        <Clock className="w-3 h-3" />
+                        {hoursLeft <= 3
+                          ? `${Math.max(1, Math.round(hoursLeft * 60))}m left`
+                          : `${Math.round(hoursLeft)}h left`}
+                      </span>
+                    )}
+                  </div>
+                  <h3
+                    id="challenge-room-title"
+                    className="text-lg font-bold text-zinc-950 dark:text-white leading-snug"
+                  >
+                    {roomChallenge.title}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRoomChallenge(null)}
+                  className="p-1.5 rounded-lg text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0"
+                  aria-label="Close challenge room"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
+                {roomChallenge.description && (
+                  <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                    {roomChallenge.description}
+                  </p>
+                )}
+
+                {/* One-tap Viral WhatsApp & Story Share Bar */}
+                <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800 space-y-2.5">
+                  <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                    Share Challenge Room Link
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={buildWhatsAppShareUrl(roomChallenge)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      WhatsApp Deep Link
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyInviteLink(roomChallenge)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                    >
+                      {copiedId === roomChallenge.id ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      {copiedId === roomChallenge.id ? 'Copied Link!' : 'Copy Room URL'}
+                    </button>
+                    {onOpenShareCard && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenShareCard(roomChallenge, Boolean(roomPart?.completed))
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                      >
+                        <Share2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        Story Card
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Room Participants & Friend Nudges */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold text-zinc-900 dark:text-white inline-flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                      Room Standings &amp; Peer Nudges ({participants.length || roomChallenge.participantCount})
+                    </h4>
+                    <span className="text-[11px] text-zinc-500 tabular-nums">
+                      Goal: {roomChallenge.targetValue} {roomChallenge.unit}
+                    </span>
+                  </div>
+
+                  {roomLoading ? (
+                    <p className="text-xs text-zinc-500 py-4 text-center">
+                      Loading live room roster...
+                    </p>
+                  ) : participants.length === 0 ? (
+                    <p className="text-xs text-zinc-500 py-4 text-center border border-dashed border-zinc-200 dark:border-zinc-800 rounded-xl">
+                      No participants loaded yet. Join the room or invite classmates via WhatsApp!
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+                      {participants.map((p, idx) => {
+                        const isSelf = p.userId === profile.uid;
+                        const pPct = Math.min(
+                          100,
+                          Math.round((p.progressValue / roomChallenge.targetValue) * 100)
+                        );
+                        const nudgeKey = `${roomChallenge.id}_${p.userId}`;
+                        const alreadyNudged = sentNudgesToday.includes(nudgeKey);
+
+                        return (
+                          <div
+                            key={p.id}
+                            className={`px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                              isSelf ? 'bg-blue-50/40 dark:bg-blue-950/15' : ''
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <span className="w-5 text-xs font-mono font-bold text-zinc-400 tabular-nums shrink-0">
+                                #{idx + 1}
+                              </span>
+                              <UserAvatar
+                                displayName={p.displayName}
+                                size="xs"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-semibold text-zinc-950 dark:text-white truncate">
+                                  {p.displayName}
+                                  {isSelf ? ' (You)' : ''}
+                                </p>
+                                <div className="flex items-center gap-2 mt-1">
+                                  <div className="flex-1 h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden max-w-[140px]">
+                                    <div
+                                      className={`h-full rounded-full ${
+                                        p.completed ? 'bg-emerald-600' : 'bg-blue-600'
+                                      }`}
+                                      style={{ width: `${pPct}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                                    {p.progressValue}/{roomChallenge.targetValue}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {!isSelf && !p.completed && onSendChallengeNudge && (
+                              <button
+                                type="button"
+                                disabled={alreadyNudged || nudgingKey === nudgeKey}
+                                onClick={async () => {
+                                  setNudgingKey(nudgeKey);
+                                  try {
+                                    await onSendChallengeNudge(roomChallenge, p);
+                                  } finally {
+                                    setNudgingKey(null);
+                                  }
+                                }}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[32px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                                  alreadyNudged
+                                    ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 cursor-default'
+                                    : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/40'
+                                }`}
+                              >
+                                {alreadyNudged ? (
+                                  <>
+                                    <BellRing className="w-3 h-3" />
+                                    Nudged
+                                  </>
+                                ) : (
+                                  <>
+                                    <Zap className="w-3 h-3" />
+                                    {nudgingKey === nudgeKey ? 'Sending...' : 'Nudge'}
+                                  </>
+                                )}
+                              </button>
+                            )}
+                            {p.completed && (
+                              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 shrink-0">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Done
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 bg-zinc-50 dark:bg-zinc-900 border-t border-zinc-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-zinc-500 truncate max-w-[260px]">
+                  Rules: {roomChallenge.rulesSummary}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {!roomPart ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onJoinChallenge(roomChallenge);
+                        if (onLoadRoomParticipants) {
+                          await onLoadRoomParticipants(roomChallenge.id);
+                        }
+                      }}
+                      className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                    >
+                      Accept Rules &amp; Join Room
+                    </button>
+                  ) : roomPart.completed ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = roomChallenge;
+                        setRoomChallenge(null);
+                        setCertificateChallenge(target);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                    >
+                      <Award className="w-3.5 h-3.5" />
+                      Certificate &amp; Share
+                    </button>
+                  ) : roomChallenge.verificationType === 'self' ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onLogChallengeProgress(roomChallenge, 1);
+                        if (onLoadRoomParticipants) {
+                          await onLoadRoomParticipants(roomChallenge.id);
+                        }
+                      }}
+                      className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                    >
+                      Quick Log (+1 {roomChallenge.unit})
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setRoomChallenge(null)}
+                      className="px-4 py-2 text-xs font-semibold rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-950"
+                    >
+                      Log With Proof on Card
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Challenges Grid */}
       {visibleChallenges.length === 0 ? (
@@ -941,10 +1300,20 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                       </h3>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
+                      <a
+                        href={buildWhatsAppShareUrl(ch)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Share direct room link on WhatsApp"
+                        aria-label={`Share ${ch.title} on WhatsApp`}
+                        className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                      </a>
                       <button
                         type="button"
-                        onClick={() => handleCopyInviteLink(ch)}
-                        title="Copy invite link"
+                        onClick={() => void handleCopyInviteLink(ch)}
+                        title="Copy challenge deep link"
                         className="p-1.5 rounded-lg text-zinc-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors"
                       >
                         {copiedId === ch.id ? (
@@ -961,6 +1330,16 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                           className="p-1.5 rounded-lg text-zinc-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors"
                         >
                           <Send className="w-4 h-4" />
+                        </button>
+                      )}
+                      {onOpenShareCard && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenShareCard(ch, Boolean(part?.completed))}
+                          title="Create Story / Status achievement card"
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors"
+                        >
+                          <Share2 className="w-4 h-4" />
                         </button>
                       )}
                       <button
@@ -992,6 +1371,24 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                       <Users className="w-3.5 h-3.5" />
                       {ch.participantCount} joined
                     </span>
+                    {(() => {
+                      const hrs = ch.status === 'active' ? computeChallengeRemainingHours(ch) : null;
+                      if (hrs === null || hrs <= 0 || hrs > 24) return null;
+                      return (
+                        <span
+                          className={`inline-flex items-center gap-1 font-semibold ${
+                            hrs <= 3
+                              ? 'text-red-600 dark:text-red-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          <Clock className="w-3 h-3" />
+                          {hrs <= 3
+                            ? `${Math.max(1, Math.round(hrs * 60))}m left`
+                            : `${Math.round(hrs)}h left`}
+                        </span>
+                      );
+                    })()}
                     {ch.inviteCode && (
                       <span className="font-mono text-zinc-600 dark:text-zinc-300">
                         Code: {ch.inviteCode}
@@ -1153,6 +1550,14 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                           </button>
                           <button
                             type="button"
+                            onClick={() => void openChallengeRoom(ch)}
+                            className="inline-flex items-center gap-1 min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                          >
+                            <DoorOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                            Room
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => onLeaveChallenge(ch)}
                             className="min-h-[34px] px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
                           >
@@ -1161,19 +1566,51 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                         </div>
                       </div>
                     )}
+                    {part.completed && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void openChallengeRoom(ch)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        >
+                          <DoorOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                          Open Room
+                        </button>
+                        {onOpenShareCard && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenShareCard(ch, true)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                            Share Story Card
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ) : (
-                  <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-3">
+                  <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-2">
                     <span className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                       {ch.rulesSummary}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setPreviewChallenge(ch)}
-                      className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
-                    >
-                      Preview &amp; Join
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void openChallengeRoom(ch)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap"
+                      >
+                        <DoorOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        Room
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewChallenge(ch)}
+                        className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors whitespace-nowrap"
+                      >
+                        Preview &amp; Join
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

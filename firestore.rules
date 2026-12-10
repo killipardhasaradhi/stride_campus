@@ -230,6 +230,22 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidChallengeNudge(data) {
+      return data.keys().hasAll(['challengeId', 'challengeTitle', 'senderId', 'senderName', 'recipientId', 'dateKey', 'acknowledged', 'createdAt'])
+        && data.keys().hasOnly(['challengeId', 'challengeTitle', 'senderId', 'senderName', 'recipientId', 'recipientName', 'dateKey', 'message', 'acknowledged', 'createdAt'])
+        && isValidId(data.challengeId)
+        && data.challengeTitle is string && data.challengeTitle.size() >= 1 && data.challengeTitle.size() <= 140
+        && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 64
+        && isValidId(data.recipientId)
+        && data.senderId != data.recipientId
+        && (!('recipientName' in data) || (data.recipientName is string && data.recipientName.size() <= 64))
+        && data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (!('message' in data) || (data.message is string && data.message.size() <= 240))
+        && data.acknowledged is bool
+        && data.createdAt is timestamp;
+    }
+
     function isValidChallengeParticipant(data) {
       return data.keys().hasAll(['challengeId', 'userId', 'displayName', 'progressValue', 'completed', 'joinedAt', 'updatedAt'])
         && data.keys().hasOnly(['challengeId', 'userId', 'displayName', 'username', 'progressValue', 'completed', 'joinedAt', 'updatedAt'])
@@ -716,6 +732,34 @@ service cloud.firestore {
         && incoming().status in ['accepted', 'declined']
         && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
       allow delete: if isValidId(inviteId) && (isAdmin() || (isVerifiedUser() && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid)));
+    }
+
+    match /challengeNudges/{nudgeId} {
+      allow get: if isValidId(nudgeId) && (isAdmin() || (isVerifiedUser() && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid)));
+      allow list: if isAdmin() || (isVerifiedUser() && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid));
+      allow create: if isValidId(nudgeId)
+        && isVerifiedUser()
+        && isValidChallengeNudge(incoming())
+        && incoming().senderId == request.auth.uid
+        && incoming().acknowledged == false
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(nudgeId)
+        && isVerifiedUser()
+        && isValidChallengeNudge(incoming())
+        && (
+          isAdmin() ||
+          (
+            existing().recipientId == request.auth.uid
+            && incoming().challengeId == existing().challengeId
+            && incoming().senderId == existing().senderId
+            && incoming().recipientId == existing().recipientId
+            && incoming().dateKey == existing().dateKey
+            && incoming().createdAt == existing().createdAt
+            && incoming().acknowledged == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['acknowledged'])
+          )
+        );
+      allow delete: if isValidId(nudgeId) && (isAdmin() || (isVerifiedUser() && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid)));
     }
 
     match /friendships/{friendshipId} {

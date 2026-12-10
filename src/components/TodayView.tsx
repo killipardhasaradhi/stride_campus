@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   AlertCircle,
   ArrowRight,
@@ -14,9 +15,13 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Share2,
   Smartphone,
+  Sparkles,
+  Trophy,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   CheckInRecord,
@@ -25,6 +30,7 @@ import {
   OfflineCheckInDraft,
   QuietHoursPrefs,
   RoutineItem,
+  SmartSocialAlert,
   TaskItem,
   UserProfile,
   XpLedgerEntry,
@@ -43,6 +49,7 @@ import {
   xpProgressInCurrentLevel,
 } from '../engines/gamificationEngine';
 import { QUEST_CATALOG } from '../lib/catalog';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TodayViewProps {
   profile: UserProfile;
@@ -56,6 +63,12 @@ interface TodayViewProps {
   joinedChallengesCount: number;
   notificationPrefs?: NotificationPrefs;
   quietHours?: QuietHoursPrefs;
+  smartAlerts?: SmartSocialAlert[];
+  lastXpGain?: { id: number; xp: number; coins: number; label: string } | null;
+  onDismissAlert?: (alert: SmartSocialAlert) => void;
+  onOpenAlertTarget?: (alert: SmartSocialAlert) => void;
+  onOpenWidgetMode?: () => void;
+  onShareStreakCard?: (habit?: HabitItem) => void;
   onToggleTask: (task: TaskItem) => Promise<void>;
   onLogHabit: (habit: HabitItem, value: number, dateKey: string, isRest?: boolean) => Promise<void>;
   onRunRoutine: (routine: RoutineItem) => Promise<void>;
@@ -85,6 +98,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
   joinedChallengesCount,
   notificationPrefs,
   quietHours,
+  smartAlerts = [],
+  lastXpGain,
+  onDismissAlert,
+  onOpenAlertTarget,
+  onOpenWidgetMode,
+  onShareStreakCard,
   onToggleTask,
   onLogHabit,
   onRunRoutine,
@@ -211,6 +230,72 @@ export const TodayView: React.FC<TodayViewProps> = ({
         </div>
       )}
 
+      {/* Smart Social Notifications (High-Signal Social & Deadline Loops) */}
+      {smartAlerts.length > 0 && !inQuietHours && (
+        <div className="space-y-2">
+          {smartAlerts.slice(0, 3).map((alert) => {
+            const AlertIcon =
+              alert.kind === 'leaderboard_pass'
+                ? Trophy
+                : alert.kind === 'social_nudge'
+                ? Zap
+                : alert.kind === 'challenge_ending'
+                ? Clock
+                : Flame;
+            return (
+              <div
+                key={alert.id}
+                className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border text-xs ${
+                  alert.urgent
+                    ? 'border-orange-200 dark:border-orange-900/70 bg-orange-50/80 dark:bg-orange-950/25 text-orange-950 dark:text-orange-100'
+                    : 'border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/25 text-blue-950 dark:text-blue-100'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <AlertIcon
+                    className={`w-4 h-4 shrink-0 ${
+                      alert.urgent
+                        ? 'text-orange-600 dark:text-orange-400'
+                        : 'text-blue-600 dark:text-blue-400'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <span className="font-semibold">{alert.title}</span>
+                    <span className="mx-1.5 opacity-50">·</span>
+                    <span className="opacity-90">{alert.body}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {onOpenAlertTarget && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenAlertTarget(alert)}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-semibold text-zinc-900 dark:text-white hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap"
+                    >
+                      {alert.challengeId
+                        ? 'Open Room'
+                        : alert.targetTab === 'campus'
+                        ? 'Leaderboard'
+                        : 'Go'}
+                    </button>
+                  )}
+                  {onDismissAlert && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissAlert(alert)}
+                      aria-label="Dismiss social notification"
+                      className="p-1 rounded-md opacity-60 hover:opacity-100"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Scheduled Reminders Strip (respects Quiet Hours) */}
       {activeReminders.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/25 text-xs text-blue-900 dark:text-blue-200">
@@ -276,12 +361,19 @@ export const TodayView: React.FC<TodayViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowWidgetPreview((v) => !v)}
+            onClick={() => {
+              if (onOpenWidgetMode) {
+                onOpenWidgetMode();
+              } else {
+                setShowWidgetPreview((v) => !v);
+              }
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
           >
             <Smartphone className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-            Quick Widget
+            Widget Mode
           </button>
+          <PWAInstallButton compact showGuideEvenIfUnsupported={false} />
           <button
             type="button"
             onClick={() => onNavigate('challenges')}
@@ -358,9 +450,11 @@ export const TodayView: React.FC<TodayViewProps> = ({
           </div>
           <div className="space-y-1.5">
             <div className="h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
-              <div
-                className="h-full bg-blue-600 rounded-full transition-all"
-                style={{ width: `${completionPct}%` }}
+              <motion.div
+                initial={false}
+                animate={{ width: `${completionPct}%` }}
+                transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                className="h-full bg-blue-600 rounded-full"
               />
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
@@ -388,7 +482,22 @@ export const TodayView: React.FC<TodayViewProps> = ({
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between gap-3">
+        <div className="relative p-4 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between gap-3">
+          <AnimatePresence>
+            {lastXpGain && (
+              <motion.span
+                key={lastXpGain.id}
+                initial={{ opacity: 0, y: 8, scale: 0.9 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.95 }}
+                transition={{ duration: 0.22 }}
+                className="absolute -top-2.5 right-3 px-2.5 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold shadow-md inline-flex items-center gap-1 tabular-nums"
+              >
+                <Sparkles className="w-3 h-3" />+{lastXpGain.xp} XP
+                {lastXpGain.coins > 0 ? ` · +${lastXpGain.coins}` : ''}
+              </motion.span>
+            )}
+          </AnimatePresence>
           <div>
             <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Daily XP</p>
             <p className="mt-1 text-2xl font-bold text-zinc-950 dark:text-white tabular-nums">
@@ -397,9 +506,11 @@ export const TodayView: React.FC<TodayViewProps> = ({
           </div>
           <div className="space-y-1.5">
             <div className="h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
-              <div
-                className="h-full bg-amber-500 rounded-full transition-all"
-                style={{ width: `${dailyXpPct}%` }}
+              <motion.div
+                initial={false}
+                animate={{ width: `${dailyXpPct}%` }}
+                transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                className="h-full bg-amber-500 rounded-full"
               />
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
@@ -408,13 +519,42 @@ export const TodayView: React.FC<TodayViewProps> = ({
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between gap-3">
+        <div
+          className={`p-4 rounded-xl bg-white dark:bg-zinc-900 border flex flex-col justify-between gap-3 transition-shadow ${
+            (profile.streakBest || 0) >= 7
+              ? 'border-amber-300 dark:border-amber-700/70 shadow-[0_0_20px_rgba(245,158,11,0.16)]'
+              : 'border-zinc-200 dark:border-zinc-800'
+          }`}
+        >
           <div>
-            <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-              Best Streak &amp; Coins
-            </p>
-            <p className="mt-1 text-2xl font-bold text-zinc-950 dark:text-white tabular-nums">
-              {profile.streakBest || 0}d · {profile.coins}
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                Best Streak &amp; Coins
+              </p>
+              {(profile.streakBest || 0) >= 7 && onShareStreakCard && (
+                <button
+                  type="button"
+                  onClick={() => onShareStreakCard()}
+                  title="Share your streak story card"
+                  className="text-amber-600 dark:text-amber-400 hover:opacity-80"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <p className="mt-1 text-2xl font-bold text-zinc-950 dark:text-white tabular-nums inline-flex items-center gap-1.5">
+              {(profile.streakBest || 0) >= 3 && (
+                <Flame
+                  className={`w-5 h-5 ${
+                    (profile.streakBest || 0) >= 7
+                      ? 'text-amber-500 drop-shadow-[0_0_8px_rgba(245,158,11,0.65)]'
+                      : 'text-orange-500'
+                  }`}
+                />
+              )}
+              <span>
+                {profile.streakBest || 0}d · {profile.coins}
+              </span>
             </p>
           </div>
           <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
@@ -533,9 +673,37 @@ export const TodayView: React.FC<TodayViewProps> = ({
                             Min {habit.minCompletion} {habit.unit}
                           </span>
                           <span aria-hidden="true"> · </span>
-                          <span className="font-mono text-zinc-700 dark:text-zinc-300">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-mono text-[11px] font-bold transition-shadow ${
+                              (habit.currentStreak || 0) >= 7
+                                ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.38)]'
+                                : (habit.currentStreak || 0) >= 3
+                                ? 'bg-orange-50 dark:bg-orange-950/40 text-orange-600 dark:text-orange-300'
+                                : 'text-zinc-600 dark:text-zinc-400'
+                            }`}
+                          >
+                            <Flame
+                              className={`w-3 h-3 ${
+                                (habit.currentStreak || 0) >= 7
+                                  ? 'text-amber-500 drop-shadow-[0_0_6px_rgba(245,158,11,0.7)]'
+                                  : (habit.currentStreak || 0) >= 3
+                                  ? 'text-orange-500'
+                                  : 'text-zinc-400'
+                              }`}
+                            />
                             {habit.currentStreak || 0}d streak
                           </span>
+                          {(habit.currentStreak || 0) >= 7 && onShareStreakCard && (
+                            <button
+                              type="button"
+                              onClick={() => onShareStreakCard(habit)}
+                              title="Share 7+ day streak story card"
+                              className="ml-1 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline"
+                            >
+                              <Share2 className="w-3 h-3" />
+                              Share
+                            </button>
+                          )}
                         </p>
                       </div>
 
@@ -582,12 +750,14 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     </div>
 
                     {rec && !isRest && (
-                      <div className="h-1 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all ${
+                      <div className="h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                        <motion.div
+                          initial={false}
+                          animate={{ width: `${loggedRatio}%` }}
+                          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+                          className={`h-full rounded-full ${
                             isDone ? 'bg-emerald-600' : 'bg-amber-500'
                           }`}
-                          style={{ width: `${loggedRatio}%` }}
                         />
                       </div>
                     )}

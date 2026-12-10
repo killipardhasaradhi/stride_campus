@@ -477,6 +477,24 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "userName", "subject", "category", "message", "status", "createdAt", "updatedAt"]
+    },
+    "ChallengeNudge": {
+      "title": "ChallengeNudge",
+      "description": "Daily social nudge sent from one participant to another inside a Challenge Room",
+      "type": "object",
+      "properties": {
+        "challengeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "challengeTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientName": { "type": "string", "maxLength": 64 },
+        "dateKey": { "type": "string", "minLength": 8, "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "message": { "type": "string", "maxLength": 240 },
+        "acknowledged": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["challengeId", "challengeTitle", "senderId", "senderName", "recipientId", "dateKey", "acknowledged", "createdAt"]
     }
   },
   "firestore": {
@@ -491,6 +509,7 @@
     "/challenges/{challengeId}": { "schema": { "$ref": "#/entities/Challenge" }, "description": "Platform, student, and college challenges" },
     "/challengeParticipants/{partId}": { "schema": { "$ref": "#/entities/ChallengeParticipant" }, "description": "Challenge membership & progress" },
     "/challengeInvites/{inviteId}": { "schema": { "$ref": "#/entities/ChallengeInvite" }, "description": "Challenge invites between students" },
+    "/challengeNudges/{nudgeId}": { "schema": { "$ref": "#/entities/ChallengeNudge" }, "description": "Social nudges inside challenge rooms" },
     "/friendships/{friendshipId}": { "schema": { "$ref": "#/entities/Friendship" }, "description": "Friendships and friend requests" },
     "/groups/{groupId}": { "schema": { "$ref": "#/entities/Group" }, "description": "Private accountability groups" },
     "/groups/{groupId}/feed/{postId}": { "schema": { "$ref": "#/entities/GroupPost" }, "description": "Group activity feed posts" },

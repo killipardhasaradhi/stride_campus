@@ -255,6 +255,30 @@ export interface ChallengeInviteItem {
   createdAt?: unknown;
 }
 
+export interface ChallengeNudgeItem {
+  id: string;
+  challengeId: string;
+  challengeTitle: string;
+  senderId: string;
+  senderName: string;
+  recipientId: string;
+  recipientName: string;
+  dateKey: string;
+  message: string;
+  acknowledged?: boolean;
+  createdAt?: unknown;
+}
+
+export interface SmartSocialAlert {
+  id: string;
+  kind: 'leaderboard_pass' | 'challenge_ending' | 'social_nudge' | 'streak_protect';
+  title: string;
+  body: string;
+  targetTab: string;
+  challengeId?: string;
+  urgent?: boolean;
+}
+
 export interface FriendshipItem {
   id: string;
   participants: string[];

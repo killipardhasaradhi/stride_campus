@@ -5,11 +5,13 @@ import {
   ArrowUp,
   Edit3,
   ExternalLink,
+  Flame,
   History,
   Pause,
   Play,
   Plus,
   Search,
+  Share2,
   Sparkles,
   Trash2,
   X,
@@ -72,6 +74,7 @@ interface HabitsRoutinesViewProps {
   onUpdateRoutineOrder: (routine: RoutineItem, nextHabitIds: string[]) => Promise<void>;
   onRunRoutine: (routine: RoutineItem) => Promise<void>;
   onLogHabit: (habit: HabitItem, value: number, dateKey: string, isRest?: boolean) => Promise<void>;
+  onShareStreakCard?: (habit: HabitItem) => void;
 }
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -90,6 +93,7 @@ export const HabitsRoutinesView: React.FC<HabitsRoutinesViewProps> = ({
   onUpdateRoutineOrder,
   onRunRoutine,
   onLogHabit,
+  onShareStreakCard,
 }) => {
   const today = todayDateKey();
   const [subTab, setSubTab] = useState<'habits' | 'routines' | 'calendar' | 'templates'>('habits');
@@ -691,7 +695,24 @@ export const HabitsRoutinesView: React.FC<HabitsRoutinesViewProps> = ({
                       <span aria-hidden="true"> · </span>
                       <span className="capitalize">{habit.privacy}</span>
                       <span aria-hidden="true"> · </span>
-                      <span className="font-mono text-zinc-700 dark:text-zinc-300">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-mono text-[11px] font-bold ${
+                          (habit.currentStreak || 0) >= 7
+                            ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
+                            : (habit.currentStreak || 0) >= 3
+                            ? 'bg-orange-50 dark:bg-orange-950/40 text-orange-600 dark:text-orange-300'
+                            : 'text-zinc-700 dark:text-zinc-300'
+                        }`}
+                      >
+                        <Flame
+                          className={`w-3 h-3 ${
+                            (habit.currentStreak || 0) >= 7
+                              ? 'text-amber-500'
+                              : (habit.currentStreak || 0) >= 3
+                              ? 'text-orange-500'
+                              : 'text-zinc-400'
+                          }`}
+                        />
                         {habit.currentStreak || 0}d current / {habit.bestStreak || 0}d best
                       </span>
                     </p>
@@ -703,6 +724,17 @@ export const HabitsRoutinesView: React.FC<HabitsRoutinesViewProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {(habit.currentStreak || 0) >= 7 && onShareStreakCard && (
+                      <button
+                        type="button"
+                        onClick={() => onShareStreakCard(habit)}
+                        title="Share streak achievement card"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/40 whitespace-nowrap"
+                      >
+                        <Share2 className="w-3 h-3" />
+                        Share Streak
+                      </button>
+                    )}
                     <a
                       href={buildGoogleCalendarUrl(
                         `[Habit] ${habit.title}`,

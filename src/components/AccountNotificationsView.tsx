@@ -4,14 +4,20 @@ import {
   Bell,
   Camera,
   Check,
+  Clock,
   Download,
+  Flame,
   HelpCircle,
   Laptop,
   Lock,
   Shield,
+  Smartphone,
   Sparkles,
   Trash2,
+  Trophy,
   User,
+  X,
+  Zap,
 } from 'lucide-react';
 import {
   AccessibilityPrefs,
@@ -19,6 +25,7 @@ import {
   NotificationPrefs,
   PrivacyLevel,
   QuietHoursPrefs,
+  SmartSocialAlert,
   SupportTicketItem,
   UserPrivateInfo,
   UserProfile,
@@ -31,6 +38,7 @@ import {
   isAvatarFrameUnlocked,
 } from '../lib/catalog';
 import { processAvatarImageFile } from '../lib/imageUtils';
+import { PWAInstallButton } from './PWAInstallButton';
 import { UserAvatar } from './UserAvatar';
 
 interface AccountNotificationsViewProps {
@@ -39,9 +47,13 @@ interface AccountNotificationsViewProps {
   isAdmin: boolean;
   privateInfo: UserPrivateInfo | null;
   notifications: NotificationItem[];
+  smartAlerts?: SmartSocialAlert[];
   sessions: UserSessionItem[];
   currentSessionId: string;
   supportTickets: SupportTicketItem[];
+  onOpenAlertTarget?: (alert: SmartSocialAlert) => void;
+  onDismissAlert?: (alert: SmartSocialAlert) => void;
+  onOpenWidgetMode?: () => void;
   onMarkNotificationRead: (notifId: string) => Promise<void>;
   onSaveProfile: (updates: Partial<UserProfile>) => Promise<void>;
   onSavePreferences: (updates: {
@@ -90,9 +102,13 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
   isAdmin,
   privateInfo,
   notifications,
+  smartAlerts = [],
   sessions,
   currentSessionId,
   supportTickets,
+  onOpenAlertTarget,
+  onDismissAlert,
+  onOpenWidgetMode,
   onMarkNotificationRead,
   onSaveProfile,
   onSavePreferences,
@@ -214,6 +230,69 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
               >
                 {browserPerm === 'denied' ? 'Blocked in Browser' : 'Enable Alerts'}
               </button>
+            </div>
+          )}
+
+          {smartAlerts.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-zinc-900 dark:text-white">
+                Smart Social &amp; Deadline Highlights
+              </p>
+              {smartAlerts.map((alert) => {
+                const AlertIcon =
+                  alert.kind === 'leaderboard_pass'
+                    ? Trophy
+                    : alert.kind === 'social_nudge'
+                    ? Zap
+                    : alert.kind === 'challenge_ending'
+                    ? Clock
+                    : Flame;
+                return (
+                  <div
+                    key={alert.id}
+                    className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                      alert.urgent
+                        ? 'border-orange-200 dark:border-orange-900/60 bg-orange-50/70 dark:bg-orange-950/25'
+                        : 'border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/20'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                      <AlertIcon
+                        className={`w-4 h-4 shrink-0 mt-0.5 ${
+                          alert.urgent
+                            ? 'text-orange-600 dark:text-orange-400'
+                            : 'text-blue-600 dark:text-blue-400'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-zinc-950 dark:text-white">{alert.title}</p>
+                        <p className="text-zinc-600 dark:text-zinc-300 mt-0.5">{alert.body}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onOpenAlertTarget && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenAlertTarget(alert)}
+                          className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700"
+                        >
+                          Open
+                        </button>
+                      )}
+                      {onDismissAlert && (
+                        <button
+                          type="button"
+                          onClick={() => onDismissAlert(alert)}
+                          aria-label="Dismiss alert"
+                          className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -703,6 +782,33 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                   }
                 />
               </div>
+            </div>
+          </section>
+
+          {/* Home Screen Widget & App Install */}
+          <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3.5">
+            <div className="border-b border-zinc-100 dark:border-zinc-800 pb-3">
+              <h3 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                Home Screen Widget &amp; App Install
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Install StrideCampus on Android/iOS and pin the Quick Habit Widget to check off
+                habits right from your phone home screen.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <PWAInstallButton showGuideEvenIfUnsupported label="Install App" />
+              {onOpenWidgetMode && (
+                <button
+                  type="button"
+                  onClick={onOpenWidgetMode}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                >
+                  <Smartphone className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  Launch Home Widget Mode
+                </button>
+              )}
             </div>
           </section>
 

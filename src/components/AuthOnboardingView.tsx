@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Camera,
   Check,
+  Compass,
   Eye,
   EyeOff,
   Lock,
@@ -14,7 +15,9 @@ import {
 import { AVATAR_CATALOG } from '../lib/catalog';
 import { processAvatarImageFile } from '../lib/imageUtils';
 import { PrivacyLevel } from '../types/platform';
+import { readPendingChallengeLink } from '../hooks/usePWAInstall';
 import { BrandLockup, BrandLogo } from './BrandLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 import { UserAvatar } from './UserAvatar';
 
 const GOAL_SUGGESTIONS = [
@@ -74,6 +77,7 @@ export function SignInView({
   const [submitting, setSubmitting] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [localMsg, setLocalMsg] = useState<string | null>(null);
+  const pendingChallenge = useMemo(() => readPendingChallengeLink(), []);
 
   const handleGoogleSignIn = async () => {
     if (googleBusy || submitting) return;
@@ -133,9 +137,22 @@ export function SignInView({
               StrideCampus
             </h1>
             <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-              Daily strides. Shared growth.
+              Habit &amp; Challenge Platform
             </p>
           </div>
+
+          {pendingChallenge && (
+            <div className="rounded-2xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/80 dark:bg-blue-950/30 px-4 py-3 flex items-start gap-2.5 text-xs text-blue-950 dark:text-blue-100">
+              <Compass className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-semibold">Challenge Room Invite Ready</p>
+                <p className="text-[11px] opacity-85">
+                  Sign in (or install the app first) and you&apos;ll drop straight into this
+                  challenge room.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Auth Card */}
           <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 sm:p-7 shadow-xs space-y-5">
@@ -302,8 +319,9 @@ export function SignInView({
         </div>
       </main>
 
-      <footer className="py-4 px-6 text-center text-xs text-zinc-400 dark:text-zinc-500">
+      <footer className="py-4 px-6 flex flex-col sm:flex-row items-center justify-center gap-3 text-center text-xs text-zinc-400 dark:text-zinc-500">
         <span>StrideCampus · Private habits by default · Offline sync</span>
+        <PWAInstallButton compact showGuideEvenIfUnsupported label="Install App" />
       </footer>
     </div>
   );
@@ -372,6 +390,7 @@ export function OnboardingView({
   const [stepWarning, setStepWarning] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingChallenge = useMemo(() => readPendingChallengeLink(), []);
 
   const selectedAvatar =
     AVATAR_CATALOG.find((a) => a.id === obAvatarId) || AVATAR_CATALOG[0];
@@ -462,6 +481,14 @@ export function OnboardingView({
           >
             <div className="space-y-4">
               <div>
+                {pendingChallenge && (
+                  <div className="mb-3 rounded-xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/70 dark:bg-blue-950/30 px-3.5 py-2.5 text-xs text-blue-950 dark:text-blue-100 flex items-center gap-2">
+                    <Compass className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span>
+                      Your Challenge Room invite is saved — complete setup to enter right away.
+                    </span>
+                  </div>
+                )}
                 {email && (
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">{email}</p>
                 )}
