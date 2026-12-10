@@ -36,10 +36,11 @@ import {
   Flame,
   Gift,
   LayoutDashboard,
-  Menu,
+  LayoutGrid,
   Moon,
   Repeat,
   ShieldCheck,
+  Smartphone,
   Sun,
   User as UserIcon,
   Users,
@@ -122,6 +123,7 @@ import {
   savePendingChallengeLink,
 } from './hooks/usePWAInstall';
 import { StoryCardPayload } from './lib/storyCardGenerator';
+import { hasCompletedAppPermissionsSetup } from './hooks/useMobilePermissions';
 import { TodayView } from './components/TodayView';
 import { TasksView } from './components/TasksView';
 import { HabitFormPayload, HabitsRoutinesView } from './components/HabitsRoutinesView';
@@ -135,7 +137,7 @@ import { AdminModerationView } from './components/AdminModerationView';
 import { OnboardingView, SignInView } from './components/AuthOnboardingView';
 import { BrandLockup, BrandLogo } from './components/BrandLogo';
 import { HomeWidgetView } from './components/HomeWidgetView';
-import { PWAInstallButton } from './components/PWAInstallButton';
+import { MobilePermissionsView } from './components/MobilePermissionsView';
 import { ShareAchievementModal } from './components/ShareAchievementModal';
 import { UserAvatar } from './components/UserAvatar';
 
@@ -164,7 +166,8 @@ export default function App() {
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
 
   const [activeTab, setActiveTab] = useState<NavTab>('today');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [permissionsWizardOpen, setPermissionsWizardOpen] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -373,6 +376,9 @@ export default function App() {
         const loadedProfile = userSnap.data() as UserProfile;
         setProfile(loadedProfile);
         setNeedsOnboarding(false);
+        if (!hasCompletedAppPermissionsSetup(loadedProfile.uid)) {
+          setPermissionsWizardOpen(true);
+        }
 
         const privSnap = await getDoc(doc(db, 'users', user.uid, 'private', 'info'));
         if (privSnap.exists()) {
@@ -3650,6 +3656,17 @@ export default function App() {
     );
   }
 
+  // First-time Post-Sign-In Play Store / Mobile App Permissions Flow
+  if (permissionsWizardOpen && !hasCompletedAppPermissionsSetup(profile.uid)) {
+    return (
+      <MobilePermissionsView
+        uid={profile.uid}
+        displayName={profile.displayName}
+        onComplete={() => setPermissionsWizardOpen(false)}
+      />
+    );
+  }
+
   type NavGroup = 'workspace' | 'community' | 'insights';
 
   const navItems: {
@@ -3738,8 +3755,16 @@ export default function App() {
     { id: 'habits', label: 'Habits', icon: Repeat },
     { id: 'tasks', label: 'Tasks', icon: CheckSquare },
     { id: 'challenges', label: 'Challenges', icon: Compass },
-    { id: 'social', label: 'Social', icon: Users },
   ];
+  const isMoreTabActive = [
+    'social',
+    'campus',
+    'rewards',
+    'analytics',
+    'notifications',
+    'account',
+    'admin',
+  ].includes(activeTab);
 
   return (
     <div className="min-h-screen bg-[#F4F5F7] dark:bg-[#0F0F0F] text-zinc-950 dark:text-zinc-100 flex">
@@ -3830,110 +3855,176 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Mobile Slide-Over Drawer (Secondary Items) */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+      {/* Native Mobile "Menu" Bottom Sheet (Secondary Spaces, Permissions, Widget & Theme) */}
+      {mobileMoreOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="More app sections"
+        >
           <div
             className="fixed inset-0 bg-black/50 backdrop-blur-xs"
-            onClick={() => setMobileMenuOpen(false)}
+            onClick={() => setMobileMoreOpen(false)}
           />
-          <aside className="relative z-10 w-64 bg-white dark:bg-[#0F0F0F] h-full border-r border-zinc-200 dark:border-zinc-800 flex flex-col">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800">
-              <BrandLockup size="sm" />
+          <div className="relative z-10 w-full bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 rounded-t-3xl px-5 pt-3 pb-7 max-h-[82vh] overflow-y-auto shadow-2xl space-y-4">
+            <div className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto" />
+
+            {/* User Profile + Theme Quick Row */}
+            <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200/70 dark:border-zinc-700/60">
               <button
                 type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                aria-label="Close navigation"
-                className="p-1.5 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                onClick={() => {
+                  setActiveTab('account');
+                  setMobileMoreOpen(false);
+                }}
+                className="flex items-center gap-3 min-w-0 text-left flex-1"
               >
-                <X className="w-4 h-4" />
+                <UserAvatar
+                  displayName={profile.displayName}
+                  avatarId={profile.avatarId}
+                  photoDataUrl={profile.photoDataUrl}
+                  avatarFrame={profile.avatarFrame}
+                  size="sm"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-zinc-950 dark:text-white truncate">
+                    {profile.displayName}
+                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums truncate">
+                    Lv {profile.level} · {profile.xp} XP · {todayDailyXp}/{DAILY_XP_CAP} today
+                  </p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void handleSavePreferences({
+                    accessibility: { ...currentAcc, darkMode: !currentAcc.darkMode },
+                  })
+                }
+                aria-label={currentAcc.darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+                className="p-2.5 min-w-[44px] min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 flex items-center justify-center shrink-0"
+              >
+                {currentAcc.darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
             </div>
-            <nav className="flex-1 p-2.5 space-y-4 overflow-y-auto">
-              {navGroups.map((group, groupIdx) => (
-                <div
-                  key={group.id}
-                  className={
-                    groupIdx > 0 ? 'pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-0.5' : 'space-y-0.5'
-                  }
+
+            {/* 2-Column Clean Tile Grid */}
+            <div className="grid grid-cols-2 gap-2.5">
+              {(
+                [
+                  { id: 'social' as NavTab, label: 'Social & Groups', icon: Users },
+                  { id: 'campus' as NavTab, label: 'Campus & Leagues', icon: Building2 },
+                  { id: 'rewards' as NavTab, label: 'Rewards & Quests', icon: Gift },
+                  { id: 'analytics' as NavTab, label: 'Analytics & AI', icon: BarChart3 },
+                  {
+                    id: 'notifications' as NavTab,
+                    label: 'Activity & Alerts',
+                    icon: Bell,
+                    badge: unreadNotifCount + smartAlerts.length,
+                  },
+                  { id: 'account' as NavTab, label: 'Settings & Profile', icon: UserIcon },
+                ] as {
+                  id: NavTab;
+                  label: string;
+                  icon: React.ComponentType<{ className?: string }>;
+                  badge?: number;
+                }[]
+              ).map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setMobileMoreOpen(false);
+                    }}
+                    className={`flex items-center justify-between gap-2 px-3.5 py-3 min-h-[48px] rounded-2xl border text-left transition-colors ${
+                      active
+                        ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 font-semibold'
+                        : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-800/40 text-zinc-800 dark:text-zinc-100 font-medium'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0 text-xs">
+                      <Icon className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badge !== undefined && item.badge > 0 && (
+                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-mono font-bold inline-flex items-center justify-center shrink-0">
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  setIsWidgetMode(true);
+                }}
+                className="flex items-center gap-2.5 px-3.5 py-3 min-h-[48px] rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-800/40 text-zinc-800 dark:text-zinc-100 text-xs font-medium text-left"
+              >
+                <Smartphone className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                <span className="truncate">Home Widget</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  setPermissionsWizardOpen(true);
+                }}
+                className="flex items-center gap-2.5 px-3.5 py-3 min-h-[48px] rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-800/40 text-zinc-800 dark:text-zinc-100 text-xs font-medium text-left"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span className="truncate">App Permissions</span>
+              </button>
+
+              {isAdminUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('admin');
+                    setMobileMoreOpen(false);
+                  }}
+                  className="col-span-2 flex items-center justify-center gap-2 px-3.5 py-3 min-h-[48px] rounded-2xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/60 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 text-xs font-semibold"
                 >
-                  <p className="px-3 pb-1 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                    {group.title}
-                  </p>
-                  {navItems
-                    .filter((item) => item.group === group.id)
-                    .map((item) => {
-                      const Icon = item.icon;
-                      const active = activeTab === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveTab(item.id);
-                            setMobileMenuOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-[13px] ${
-                            active
-                              ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-white font-semibold'
-                              : 'font-medium text-zinc-600 dark:text-zinc-400'
-                          }`}
-                        >
-                          <span className="flex items-center gap-3">
-                            <Icon
-                              className={`w-[18px] h-[18px] ${
-                                active ? 'text-blue-600 dark:text-blue-400' : ''
-                              }`}
-                            />
-                            {item.label}
-                          </span>
-                          {item.badge !== undefined && (
-                            <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-red-600 text-white text-[10px] font-mono font-bold inline-flex items-center justify-center">
-                              {item.badge}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                </div>
-              ))}
-            </nav>
-          </aside>
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>Open Admin Console</span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
       {/* Main App Viewport */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean Consumer Top Header */}
-        <header className="h-14 bg-white dark:bg-[#0F0F0F] border-b border-zinc-200 dark:border-zinc-800 px-4 md:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open navigation"
-              className="lg:hidden p-1.5 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="lg:hidden">
-              <BrandLockup size="sm" />
+        {/* Clean Native-Style Top Header */}
+        <header className="h-14 bg-white dark:bg-[#0F0F0F] border-b border-zinc-200 dark:border-zinc-800 px-4 md:px-6 flex items-center justify-between gap-3 sticky top-0 z-30">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="lg:hidden shrink-0">
+              <BrandLogo size="sm" />
             </div>
-            <div className="hidden lg:block min-w-0">
-              <h1 className="font-display text-base font-semibold text-zinc-950 dark:text-white truncate">
-                {activeTitleMap[activeTab].title}
-              </h1>
-            </div>
+            <h1 className="font-display text-base font-bold lg:font-semibold text-zinc-950 dark:text-white truncate">
+              {activeTitleMap[activeTab].title}
+            </h1>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0 text-xs">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 text-xs">
             {!isOnline && (
-              <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium whitespace-nowrap shrink-0">
+              <span className="hidden sm:inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium whitespace-nowrap shrink-0">
                 <WifiOff className="w-3.5 h-3.5" />
                 Offline
               </span>
             )}
 
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 tabular-nums whitespace-nowrap shrink-0">
+            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 tabular-nums whitespace-nowrap shrink-0">
               <Flame className="w-3.5 h-3.5 text-orange-500" />
               <span className="font-mono font-semibold text-zinc-950 dark:text-white">
                 {todayDailyXp}
@@ -3950,8 +4041,6 @@ export default function App() {
               </div>
             </div>
 
-            <PWAInstallButton compact showGuideEvenIfUnsupported={false} />
-
             <button
               type="button"
               onClick={() =>
@@ -3961,7 +4050,7 @@ export default function App() {
               }
               aria-label={currentAcc.darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
               title={currentAcc.darkMode ? 'Light mode' : 'Dark mode'}
-              className="p-2 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors"
+              className="hidden lg:inline-flex p-2 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors"
             >
               {currentAcc.darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -3970,11 +4059,11 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab('notifications')}
               aria-label="Open activity and notifications"
-              className="relative p-2 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors"
+              className="relative w-10 h-10 rounded-full flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors"
             >
-              <Bell className="w-4 h-4" />
+              <Bell className="w-[18px] h-[18px]" />
               {unreadNotifCount + smartAlerts.length > 0 && (
-                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-red-600 text-white text-[9px] font-mono font-bold flex items-center justify-center">
+                <span className="absolute top-1.5 right-1.5 min-w-[15px] h-[15px] px-1 rounded-full bg-red-600 text-white text-[9px] font-mono font-bold flex items-center justify-center">
                   {unreadNotifCount + smartAlerts.length}
                 </span>
               )}
@@ -3984,7 +4073,7 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab('account')}
               aria-label="Account settings"
-              className="ml-0.5 rounded-full ring-2 ring-transparent hover:ring-zinc-200 dark:hover:ring-zinc-700 transition-all shrink-0"
+              className="w-10 h-10 rounded-full flex items-center justify-center ring-2 ring-transparent hover:ring-zinc-200 dark:hover:ring-zinc-700 transition-all shrink-0"
             >
               <UserAvatar
                 displayName={profile.displayName}
@@ -3996,6 +4085,13 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {!isOnline && (
+          <div className="sm:hidden bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-900/70 px-4 py-1.5 flex items-center justify-center gap-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+            <WifiOff className="w-3 h-3" />
+            Offline mode — changes sync automatically
+          </div>
+        )}
 
         {/* Floating Feedback Toast */}
         {toast && (
@@ -4022,7 +4118,7 @@ export default function App() {
         )}
 
         {/* Active Module Content */}
-        <main className="flex-1 p-4 md:p-6 pb-20 lg:pb-8 max-w-6xl w-full mx-auto">
+        <main className="flex-1 p-4 md:p-6 pb-24 lg:pb-8 max-w-6xl w-full mx-auto">
           {activeTab === 'today' && (
             <TodayView
               profile={profile}
@@ -4033,7 +4129,6 @@ export default function App() {
               xpLedger={xpLedger}
               offlineQueue={offlineQueue}
               isOnline={isOnline}
-              joinedChallengesCount={participations.length}
               notificationPrefs={privateInfo?.notificationPrefs}
               quietHours={privateInfo?.quietHours}
               smartAlerts={smartAlerts}
@@ -4214,6 +4309,7 @@ export default function App() {
               onOpenAlertTarget={handleOpenAlertTarget}
               onDismissAlert={(alert) => void handleDismissAlert(alert)}
               onOpenWidgetMode={() => setIsWidgetMode(true)}
+              onOpenPermissionsSetup={() => setPermissionsWizardOpen(true)}
               onMarkNotificationRead={handleMarkNotificationRead}
               onSaveProfile={handleSaveProfile}
               onSavePreferences={handleSavePreferences}
@@ -4260,20 +4356,33 @@ export default function App() {
         />
       )}
 
-      {/* Mobile Bottom Navigation Bar (Instagram / YouTube Style) */}
+      {/* Re-opened App Permissions Modal (from Settings or Menu) */}
+      {permissionsWizardOpen && hasCompletedAppPermissionsSetup(profile.uid) && (
+        <MobilePermissionsView
+          uid={profile.uid}
+          displayName={profile.displayName}
+          isModal
+          onComplete={() => setPermissionsWizardOpen(false)}
+        />
+      )}
+
+      {/* Mobile Bottom Navigation Bar (5 Balanced Native Tabs + Menu Sheet) */}
       <nav
         aria-label="Quick mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-14 bg-white dark:bg-[#0F0F0F] border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-around px-2"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-white dark:bg-[#0F0F0F] border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-around px-1"
       >
         {mobileTabs.map((item) => {
           const Icon = item.icon;
-          const active = activeTab === item.id;
+          const active = !mobileMoreOpen && activeTab === item.id;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-medium transition-colors ${
+              onClick={() => {
+                setActiveTab(item.id);
+                setMobileMoreOpen(false);
+              }}
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[48px] rounded-xl text-[11px] font-medium transition-colors ${
                 active
                   ? 'text-blue-600 dark:text-blue-400 font-semibold'
                   : 'text-zinc-500 dark:text-zinc-400'
@@ -4284,6 +4393,19 @@ export default function App() {
             </button>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setMobileMoreOpen((v) => !v)}
+          aria-expanded={mobileMoreOpen}
+          className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[48px] rounded-xl text-[11px] font-medium transition-colors ${
+            mobileMoreOpen || isMoreTabActive
+              ? 'text-blue-600 dark:text-blue-400 font-semibold'
+              : 'text-zinc-500 dark:text-zinc-400'
+          }`}
+        >
+          <LayoutGrid className="w-5 h-5" />
+          <span>Menu</span>
+        </button>
       </nav>
     </div>
   );

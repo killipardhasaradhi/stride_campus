@@ -10,6 +10,7 @@ import {
   DoorOpen,
   Flag,
   MessageCircle,
+  MoreHorizontal,
   Plus,
   Printer,
   Search,
@@ -144,6 +145,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
   const [certificateChallenge, setCertificateChallenge] = useState<ChallengeItem | null>(null);
   const [inviteModalChallenge, setInviteModalChallenge] = useState<ChallengeItem | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [openCardMenuId, setOpenCardMenuId] = useState<string | null>(null);
 
   const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [progressInputs, setProgressInputs] = useState<Record<string, string>>({});
@@ -378,10 +380,10 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
         </section>
       )}
 
-      {/* Toolbar */}
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
+      {/* Clean Two-Row Toolbar */}
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3.5 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl overflow-x-auto no-scrollbar min-w-0">
             {(
               [
                 { id: 'all', label: 'All' },
@@ -396,7 +398,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setScopeFilter(item.id)}
-                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                   scopeFilter === item.id
                     ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200'
@@ -407,65 +409,67 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
             ))}
           </div>
 
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5 pointer-events-none" />
+          <button
+            type="button"
+            onClick={() => setShowCreate((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            Create
+          </button>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-2.5 border-t border-zinc-100 dark:border-zinc-800">
+          <div className="relative flex-1">
+            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search challenges..."
-              className="w-40 sm:w-48 pl-8 pr-3 py-1.5 min-h-[34px] text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              className="w-full pl-9 pr-3 py-2 min-h-[38px] text-xs rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
             />
           </div>
 
-          <select
-            value={catFilter}
-            onChange={(e) => setCatFilter(e.target.value)}
-            aria-label="Filter challenges by category"
-            className="px-3 py-1.5 min-h-[34px] text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 capitalize"
-          >
-            <option value="all">All categories</option>
-            {STUDENT_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!inviteCodeInput.trim()) return;
-              await onJoinByInviteCode(inviteCodeInput.trim().toUpperCase());
-              setInviteCodeInput('');
-            }}
-            className="flex items-center rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 overflow-hidden"
-          >
-            <input
-              type="text"
-              value={inviteCodeInput}
-              onChange={(e) => setInviteCodeInput(e.target.value)}
-              placeholder="Invite code"
-              className="w-28 px-2.5 py-1.5 min-h-[34px] text-xs bg-transparent font-mono uppercase text-zinc-950 dark:text-white placeholder:text-zinc-400 focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="px-3 py-1.5 min-h-[34px] text-xs font-semibold border-l border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+            <select
+              value={catFilter}
+              onChange={(e) => setCatFilter(e.target.value)}
+              aria-label="Filter challenges by category"
+              className="flex-1 sm:w-40 px-3 py-2 min-h-[38px] text-xs rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 capitalize"
             >
-              Join Code
-            </button>
-          </form>
+              <option value="all">All categories</option>
+              {STUDENT_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
 
-          <button
-            type="button"
-            onClick={() => setShowCreate((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Create Challenge
-          </button>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!inviteCodeInput.trim()) return;
+                await onJoinByInviteCode(inviteCodeInput.trim().toUpperCase());
+                setInviteCodeInput('');
+              }}
+              className="flex items-center rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 overflow-hidden shrink-0"
+            >
+              <input
+                type="text"
+                value={inviteCodeInput}
+                onChange={(e) => setInviteCodeInput(e.target.value)}
+                placeholder="Invite code"
+                className="w-24 px-2.5 py-2 min-h-[38px] text-xs bg-transparent font-mono uppercase text-zinc-950 dark:text-white placeholder:text-zinc-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="px-3 py-2 min-h-[38px] text-xs font-semibold border-l border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                Join
+              </button>
+            </form>
+          </div>
         </div>
       </div>
 
@@ -1268,10 +1272,10 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
             return (
               <div
                 key={ch.id}
-                className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
+                className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
               >
                 <div className="space-y-2.5">
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3 relative">
                     <div className="space-y-1 min-w-0">
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 capitalize flex flex-wrap items-center gap-1.5">
                         <span
@@ -1292,13 +1296,14 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                         )}
                         {ch.seasonTag && <span>· {ch.seasonTag}</span>}
                         <span>
-                          · {ch.category} · {ch.durationDays}d · {ch.verificationType} check
+                          · {ch.category} · {ch.durationDays}d
                         </span>
                       </p>
                       <h3 className="text-base font-bold text-zinc-950 dark:text-white leading-snug">
                         {ch.title}
                       </h3>
                     </div>
+
                     <div className="flex items-center gap-1 shrink-0">
                       <a
                         href={buildWhatsAppShareUrl(ch)}
@@ -1306,52 +1311,78 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                         rel="noopener noreferrer"
                         title="Share direct room link on WhatsApp"
                         aria-label={`Share ${ch.title} on WhatsApp`}
-                        className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors"
+                        className="p-2 rounded-xl text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors"
                       >
                         <MessageCircle className="w-4 h-4" />
                       </a>
                       <button
                         type="button"
-                        onClick={() => void handleCopyInviteLink(ch)}
-                        title="Copy challenge deep link"
-                        className="p-1.5 rounded-lg text-zinc-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors"
+                        onClick={() =>
+                          setOpenCardMenuId((prev) => (prev === ch.id ? null : ch.id))
+                        }
+                        aria-label={`More actions for ${ch.title}`}
+                        className="p-2 rounded-xl text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                       >
-                        {copiedId === ch.id ? (
-                          <Check className="w-4 h-4 text-emerald-600" />
-                        ) : (
-                          <Copy className="w-4 h-4" />
-                        )}
-                      </button>
-                      {onInviteFriendToChallenge && (
-                        <button
-                          type="button"
-                          onClick={() => setInviteModalChallenge(ch)}
-                          title="Invite friend"
-                          className="p-1.5 rounded-lg text-zinc-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors"
-                        >
-                          <Send className="w-4 h-4" />
-                        </button>
-                      )}
-                      {onOpenShareCard && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenShareCard(ch, Boolean(part?.completed))}
-                          title="Create Story / Status achievement card"
-                          className="p-1.5 rounded-lg text-zinc-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors"
-                        >
-                          <Share2 className="w-4 h-4" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setReportTargetId(reportTargetId === ch.id ? null : ch.id)}
-                        title="Report challenge"
-                        aria-label={`Report ${ch.title}`}
-                        className="p-1.5 rounded-lg text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
-                      >
-                        <Flag className="w-4 h-4" />
+                        <MoreHorizontal className="w-4 h-4" />
                       </button>
                     </div>
+
+                    {openCardMenuId === ch.id && (
+                      <div className="absolute right-0 top-10 z-20 w-48 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-lg py-1.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void handleCopyInviteLink(ch);
+                            setOpenCardMenuId(null);
+                          }}
+                          className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                        >
+                          {copiedId === ch.id ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                          )}
+                          {copiedId === ch.id ? 'Link Copied' : 'Copy Room Link'}
+                        </button>
+                        {onInviteFriendToChallenge && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInviteModalChallenge(ch);
+                              setOpenCardMenuId(null);
+                            }}
+                            className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                          >
+                            <Send className="w-3.5 h-3.5 text-zinc-400" />
+                            Invite Friend
+                          </button>
+                        )}
+                        {onOpenShareCard && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenShareCard(ch, Boolean(part?.completed));
+                              setOpenCardMenuId(null);
+                            }}
+                            className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                          >
+                            <Share2 className="w-3.5 h-3.5 text-zinc-400" />
+                            Share Story Card
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReportTargetId(reportTargetId === ch.id ? null : ch.id);
+                            setOpenCardMenuId(null);
+                          }}
+                          className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
+                        >
+                          <Flag className="w-3.5 h-3.5" />
+                          Report Challenge
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {ch.description && (

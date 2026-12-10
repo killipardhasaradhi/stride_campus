@@ -273,15 +273,15 @@ export const HabitsRoutinesView: React.FC<HabitsRoutinesViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Toolbar */}
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
+      {/* Clean Two-Row Toolbar */}
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3.5 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl overflow-x-auto no-scrollbar min-w-0">
             {(
               [
                 { id: 'habits', label: `Habits (${habits.length})` },
                 { id: 'routines', label: `Routines (${routines.length})` },
-                { id: 'calendar', label: 'Calendar & History' },
+                { id: 'calendar', label: 'Calendar' },
                 { id: 'templates', label: 'Templates' },
               ] as const
             ).map((tab) => (
@@ -289,7 +289,7 @@ export const HabitsRoutinesView: React.FC<HabitsRoutinesViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setSubTab(tab.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors tabular-nums whitespace-nowrap shrink-0 ${
+                className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors tabular-nums whitespace-nowrap shrink-0 ${
                   subTab === tab.id
                     ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200'
@@ -300,52 +300,52 @@ export const HabitsRoutinesView: React.FC<HabitsRoutinesViewProps> = ({
             ))}
           </div>
 
-          {subTab === 'habits' && (
-            <>
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filter habits..."
-                  aria-label="Filter habits"
-                  className="pl-8 pr-3 py-1.5 min-h-[34px] w-40 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                />
-              </div>
-              <select
-                value={statusFilter}
-                onChange={(e) =>
-                  setStatusFilter(e.target.value as 'all' | 'active' | 'paused' | 'archived')
-                }
-                aria-label="Filter habits by status"
-                className="px-3 py-1.5 min-h-[34px] text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200"
-              >
-                <option value="all">All statuses</option>
-                <option value="active">Active</option>
-                <option value="paused">Paused</option>
-                <option value="archived">Archived</option>
-              </select>
-            </>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setSubTab('habits');
+              if (showForm && !editingHabit) {
+                setShowForm(false);
+              } else {
+                resetHabitForm();
+                setShowForm(true);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            New Habit
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setSubTab('habits');
-            if (showForm && !editingHabit) {
-              setShowForm(false);
-            } else {
-              resetHabitForm();
-              setShowForm(true);
-            }
-          }}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          New Habit
-        </button>
+        {subTab === 'habits' && (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-2.5 border-t border-zinc-100 dark:border-zinc-800">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search habits by name or category..."
+                aria-label="Filter habits"
+                className="w-full pl-9 pr-3 py-2 min-h-[38px] text-xs rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              />
+            </div>
+            <select
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(e.target.value as 'all' | 'active' | 'paused' | 'archived')
+              }
+              aria-label="Filter habits by status"
+              className="px-3 py-2 min-h-[38px] sm:w-44 text-xs rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200"
+            >
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="paused">Paused</option>
+              <option value="archived">Archived</option>
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Create / Edit Habit Form */}
@@ -635,7 +635,7 @@ export const HabitsRoutinesView: React.FC<HabitsRoutinesViewProps> = ({
 
       {/* Sub-Tab: Habits List */}
       {subTab === 'habits' && (
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl divide-y divide-zinc-100 dark:divide-zinc-800">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl divide-y divide-zinc-100 dark:divide-zinc-800">
           {visibleHabits.length === 0 ? (
             <div className="p-10 text-center space-y-3">
               <p className="text-sm text-zinc-600 dark:text-zinc-400">

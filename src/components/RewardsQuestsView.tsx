@@ -99,19 +99,19 @@ export const RewardsQuestsView: React.FC<RewardsQuestsViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl overflow-x-auto no-scrollbar max-w-full">
             {(
               [
                 { id: 'catalogue', label: 'Rewards & Quests' },
                 { id: 'badges', label: 'Character & Badges' },
-                { id: 'ledger', label: 'XP & Coin History' },
+                { id: 'ledger', label: 'History' },
               ] as const
             ).map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                   tab === t.id
                     ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200'

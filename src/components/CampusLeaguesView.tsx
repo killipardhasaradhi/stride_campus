@@ -203,12 +203,12 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg w-fit">
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl overflow-x-auto no-scrollbar max-w-full">
           {(
             [
-              { id: 'colleges', label: 'College Communities' },
-              { id: 'competitions', label: 'Competitions & Leagues' },
+              { id: 'colleges', label: 'Colleges' },
+              { id: 'competitions', label: 'Leagues' },
               { id: 'leaderboards', label: 'Leaderboards' },
             ] as const
           ).map((t) => (
@@ -216,7 +216,7 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                 tab === t.id
                   ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200'

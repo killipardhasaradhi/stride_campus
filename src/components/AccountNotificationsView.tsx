@@ -11,6 +11,7 @@ import {
   Laptop,
   Lock,
   Shield,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Trash2,
@@ -40,6 +41,7 @@ import {
 import { processAvatarImageFile } from '../lib/imageUtils';
 import { PWAInstallButton } from './PWAInstallButton';
 import { UserAvatar } from './UserAvatar';
+import { useMobilePermissions } from '../hooks/useMobilePermissions';
 
 interface AccountNotificationsViewProps {
   mode: 'notifications' | 'account';
@@ -54,6 +56,7 @@ interface AccountNotificationsViewProps {
   onOpenAlertTarget?: (alert: SmartSocialAlert) => void;
   onDismissAlert?: (alert: SmartSocialAlert) => void;
   onOpenWidgetMode?: () => void;
+  onOpenPermissionsSetup?: () => void;
   onMarkNotificationRead: (notifId: string) => Promise<void>;
   onSaveProfile: (updates: Partial<UserProfile>) => Promise<void>;
   onSavePreferences: (updates: {
@@ -109,6 +112,7 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
   onOpenAlertTarget,
   onDismissAlert,
   onOpenWidgetMode,
+  onOpenPermissionsSetup,
   onMarkNotificationRead,
   onSaveProfile,
   onSavePreferences,
@@ -146,6 +150,8 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
     useState<SupportTicketItem['category']>('bug');
   const [ticketMessage, setTicketMessage] = useState('');
   const [ticketBusy, setTicketBusy] = useState(false);
+
+  const { status: devicePermissions } = useMobilePermissions();
 
   // Browser notification permission state
   const [browserPerm, setBrowserPerm] = useState<NotificationPermission | 'unsupported'>(() => {
@@ -785,8 +791,80 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
             </div>
           </section>
 
+          {/* App Permissions & Play Store Privacy */}
+          <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 space-y-3.5">
+            <div className="border-b border-zinc-100 dark:border-zinc-800 pb-3">
+              <h3 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                App Permissions &amp; Privacy
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Control mobile permissions for reminders, proof uploads, and offline storage.
+              </p>
+            </div>
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
+              <div className="py-2 flex items-center justify-between gap-2">
+                <span className="text-zinc-700 dark:text-zinc-300">Notifications &amp; Reminders</span>
+                <span
+                  className={`font-semibold capitalize ${
+                    devicePermissions.notifications === 'granted'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : devicePermissions.notifications === 'denied'
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-zinc-500'
+                  }`}
+                >
+                  {devicePermissions.notifications === 'granted'
+                    ? 'Allowed'
+                    : devicePermissions.notifications === 'denied'
+                    ? 'Blocked'
+                    : 'Not requested'}
+                </span>
+              </div>
+              <div className="py-2 flex items-center justify-between gap-2">
+                <span className="text-zinc-700 dark:text-zinc-300">Camera &amp; Proof Photos</span>
+                <span
+                  className={`font-semibold capitalize ${
+                    devicePermissions.camera === 'granted'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : devicePermissions.camera === 'denied'
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-zinc-500'
+                  }`}
+                >
+                  {devicePermissions.camera === 'granted'
+                    ? 'Allowed'
+                    : devicePermissions.camera === 'denied'
+                    ? 'Blocked'
+                    : 'Ask on upload'}
+                </span>
+              </div>
+              <div className="py-2 flex items-center justify-between gap-2">
+                <span className="text-zinc-700 dark:text-zinc-300">Offline Habit Storage</span>
+                <span
+                  className={`font-semibold capitalize ${
+                    devicePermissions.persistentStorage === 'granted'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-zinc-500'
+                  }`}
+                >
+                  {devicePermissions.persistentStorage === 'granted' ? 'Protected' : 'Standard'}
+                </span>
+              </div>
+            </div>
+            {onOpenPermissionsSetup && (
+              <button
+                type="button"
+                onClick={onOpenPermissionsSetup}
+                className="w-full py-2.5 min-h-[40px] text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
+              >
+                Manage App Permissions &amp; Setup
+              </button>
+            )}
+          </section>
+
           {/* Home Screen Widget & App Install */}
-          <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3.5">
+          <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 space-y-3.5">
             <div className="border-b border-zinc-100 dark:border-zinc-800 pb-3">
               <h3 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
                 <Smartphone className="w-4 h-4 text-blue-600 dark:text-blue-400" />
