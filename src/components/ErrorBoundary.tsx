@@ -1,4 +1,5 @@
 import React from 'react';
+import { btnPrimary, surfaceClass } from './ui/Primitives';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -35,9 +36,9 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       }
 
       return (
-        <div className="min-h-screen flex items-center justify-center bg-[#F4F5F7] dark:bg-[#0F0F0F] p-6">
-          <div className="max-w-lg w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-4">
-            <h2 className="text-lg font-bold text-zinc-950 dark:text-white">
+        <div className="min-h-screen flex items-center justify-center bg-[#F6F7F9] dark:bg-[#090B0E] p-6">
+          <div className={`max-w-lg w-full p-6 space-y-4 ${surfaceClass}`}>
+            <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
               Something went wrong
             </h2>
             <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed break-words">
@@ -46,7 +47,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-4 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+              className={btnPrimary}
             >
               Reload workspace
             </button>

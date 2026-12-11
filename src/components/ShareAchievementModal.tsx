@@ -1,6 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Award, Check, Copy, Download, Flame, MessageCircle, Share2, X } from 'lucide-react';
+import { Check, Copy, Download, MessageCircle, Share2 } from 'lucide-react';
 import { renderStoryCardPng, StoryCardPayload } from '../lib/storyCardGenerator';
+import {
+  ModalShell,
+  SegmentedTabs,
+  btnPrimary,
+  btnSecondary,
+  subSurfaceClass,
+} from './ui/Primitives';
 
 interface ShareAchievementModalProps {
   payload: StoryCardPayload;
@@ -77,67 +84,31 @@ export const ShareAchievementModal: React.FC<ShareAchievementModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 backdrop-blur-xs p-4 overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="share-story-title"
+    <ModalShell
+      title="Share Story / Status Card"
+      subtitle={`${payload.title} · ${payload.statValue}`}
+      onClose={onClose}
+      maxWidth="max-w-md"
     >
-      <div className="max-w-md w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 space-y-4 shadow-2xl my-auto">
-        <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
-          <div className="flex items-center gap-2">
-            {payload.kind === 'streak' ? (
-              <Flame className="w-4 h-4 text-amber-500" />
-            ) : (
-              <Award className="w-4 h-4 text-emerald-500" />
-            )}
-            <h3 id="share-story-title" className="text-sm font-bold text-zinc-950 dark:text-white">
-              Share Story / Status Card
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-            aria-label="Close share card modal"
-          >
-            <X className="w-4 h-4" />
-          </button>
+      <div className="space-y-4">
+        <div className="flex justify-center">
+          <SegmentedTabs<'story' | 'square'>
+            ariaLabel="Story card aspect ratio"
+            value={aspect}
+            onChange={setAspect}
+            items={[
+              { id: 'story', label: 'Story / Status (9:16)' },
+              { id: 'square', label: 'Feed Card (1:1)' },
+            ]}
+          />
         </div>
 
-        {/* Aspect switcher */}
-        <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg w-fit mx-auto">
-          <button
-            type="button"
-            onClick={() => setAspect('story')}
-            className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
-              aspect === 'story'
-                ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                : 'text-zinc-600 dark:text-zinc-400'
-            }`}
-          >
-            IG Story / WA Status (9:16)
-          </button>
-          <button
-            type="button"
-            onClick={() => setAspect('square')}
-            className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
-              aspect === 'square'
-                ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                : 'text-zinc-600 dark:text-zinc-400'
-            }`}
-          >
-            Feed Card (1:1)
-          </button>
-        </div>
-
-        {/* Graphic Card Preview */}
-        <div className="flex justify-center bg-zinc-100 dark:bg-zinc-950 rounded-xl p-3 border border-zinc-200 dark:border-zinc-800">
+        <div className={`flex justify-center p-3 ${subSurfaceClass}`}>
           {dataUrl ? (
             <img
               src={dataUrl}
               alt={`${payload.title} graphic card`}
-              className={`rounded-xl shadow-md object-contain ${
+              className={`rounded-lg object-contain ${
                 aspect === 'story' ? 'max-h-[340px]' : 'max-h-[280px]'
               }`}
             />
@@ -148,23 +119,22 @@ export const ShareAchievementModal: React.FC<ShareAchievementModalProps> = ({
           )}
         </div>
 
-        {/* Share & Download Actions */}
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={handleDownload}
             disabled={!dataUrl}
-            className="min-h-[40px] px-3 py-2 text-xs font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+            className={`${btnPrimary} text-xs`}
           >
             <Download className="w-3.5 h-3.5" />
-            Save Story Image
+            Save Image
           </button>
 
           <a
             href={whatsappHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-[40px] px-3 py-2 text-xs font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 inline-flex items-center justify-center gap-1.5"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
           >
             <MessageCircle className="w-3.5 h-3.5" />
             WhatsApp Share
@@ -174,7 +144,7 @@ export const ShareAchievementModal: React.FC<ShareAchievementModalProps> = ({
             <button
               type="button"
               onClick={() => void handleNativeShare()}
-              className="min-h-[40px] px-3 py-2 text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800 inline-flex items-center justify-center gap-1.5"
+              className={`${btnSecondary} text-xs`}
             >
               <Share2 className="w-3.5 h-3.5" />
               Post to Stories
@@ -184,13 +154,13 @@ export const ShareAchievementModal: React.FC<ShareAchievementModalProps> = ({
           <button
             type="button"
             onClick={() => void handleCopyCaption()}
-            className="min-h-[40px] px-3 py-2 text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800 inline-flex items-center justify-center gap-1.5"
+            className={`${btnSecondary} text-xs`}
           >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-            {copied ? 'Copied Link!' : 'Copy Link'}
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? 'Copied Link' : 'Copy Link'}
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

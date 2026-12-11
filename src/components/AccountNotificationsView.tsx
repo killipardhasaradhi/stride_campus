@@ -42,6 +42,21 @@ import { processAvatarImageFile } from '../lib/imageUtils';
 import { PWAInstallButton } from './PWAInstallButton';
 import { UserAvatar } from './UserAvatar';
 import { useMobilePermissions } from '../hooks/useMobilePermissions';
+import {
+  EmptyState,
+  ModalShell,
+  SectionHeader,
+  StatusText,
+  Surface,
+  btnDanger,
+  btnGhost,
+  btnPrimary,
+  btnSecondary,
+  inputClass,
+  selectClass,
+  subSurfaceClass,
+  textareaClass,
+} from './ui/Primitives';
 
 interface AccountNotificationsViewProps {
   mode: 'notifications' | 'account';
@@ -153,16 +168,18 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
 
   const { status: devicePermissions } = useMobilePermissions();
 
-  // Browser notification permission state
   const [browserPerm, setBrowserPerm] = useState<NotificationPermission | 'unsupported'>(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
     return window.Notification.permission;
   });
 
+  const storedDarkDefault =
+    typeof window !== 'undefined' ? window.localStorage.getItem('stridecampus_theme') !== 'light' : true;
+
   const acc: AccessibilityPrefs = privateInfo?.accessibility || {
     largeText: false,
     highContrast: false,
-    darkMode: false,
+    darkMode: storedDarkDefault,
   };
   const notifPrefs: NotificationPrefs = privateInfo?.notificationPrefs || {
     habitReminders: true,
@@ -186,39 +203,39 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
 
     return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <section className="lg:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 dark:border-zinc-800 pb-3">
-            <h2 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
-              <Bell className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              Activity &amp; Alerts
-            </h2>
-            <div className="flex items-center gap-3">
-              <span className="text-xs text-zinc-500 tabular-nums">
-                {unreadNotifs.length} unread
-              </span>
-              {unreadNotifs.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    unreadNotifs.forEach((n) => {
-                      void onMarkNotificationRead(n.id);
-                    });
-                  }}
-                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
-                >
-                  Mark all read
-                </button>
-              )}
-            </div>
-          </div>
+        <Surface className="lg:col-span-7 p-5 space-y-4">
+          <SectionHeader
+            title="Activity & Alerts"
+            description="Social highlights, challenge reminders, and campus updates."
+            right={
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  {unreadNotifs.length} unread
+                </span>
+                {unreadNotifs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unreadNotifs.forEach((n) => {
+                        void onMarkNotificationRead(n.id);
+                      });
+                    }}
+                    className="text-xs font-medium text-blue-500 hover:underline whitespace-nowrap"
+                  >
+                    Mark all read
+                  </button>
+                )}
+              </div>
+            }
+          />
 
           {browserPerm !== 'unsupported' && browserPerm !== 'granted' && (
-            <div className="p-3.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/70 flex flex-wrap items-center justify-between gap-3">
+            <div className="p-3.5 rounded-lg border border-blue-500/25 bg-blue-500/[0.08] flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-blue-950 dark:text-blue-100">
+                <p className="text-xs font-semibold text-zinc-950 dark:text-white">
                   Browser &amp; Desktop Reminders
                 </p>
-                <p className="text-[11px] text-blue-800/80 dark:text-blue-300">
+                <p className="text-[11px] text-zinc-600 dark:text-zinc-300 mt-0.5">
                   Allow device notifications for upcoming habit, task, and routine reminders.
                 </p>
               </div>
@@ -232,7 +249,7 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                     // ignore unsupported iframe prompt errors
                   }
                 }}
-                className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
+                className={`${btnPrimary} min-h-[36px] text-xs px-3`}
               >
                 {browserPerm === 'denied' ? 'Blocked in Browser' : 'Enable Alerts'}
               </button>
@@ -240,8 +257,8 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
           )}
 
           {smartAlerts.length > 0 && (
-            <div className="space-y-2">
-              <p className="text-xs font-bold text-zinc-900 dark:text-white">
+            <div className="space-y-2.5">
+              <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                 Smart Social &amp; Deadline Highlights
               </p>
               {smartAlerts.map((alert) => {
@@ -256,18 +273,16 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                 return (
                   <div
                     key={alert.id}
-                    className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                    className={`p-3.5 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs ${
                       alert.urgent
-                        ? 'border-orange-200 dark:border-orange-900/60 bg-orange-50/70 dark:bg-orange-950/25'
-                        : 'border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/20'
+                        ? 'border-amber-500/30 bg-amber-500/[0.08]'
+                        : 'border-blue-500/25 bg-blue-500/[0.06]'
                     }`}
                   >
-                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
                       <AlertIcon
                         className={`w-4 h-4 shrink-0 mt-0.5 ${
-                          alert.urgent
-                            ? 'text-orange-600 dark:text-orange-400'
-                            : 'text-blue-600 dark:text-blue-400'
+                          alert.urgent ? 'text-amber-500' : 'text-blue-500'
                         }`}
                       />
                       <div className="min-w-0">
@@ -280,7 +295,7 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                         <button
                           type="button"
                           onClick={() => onOpenAlertTarget(alert)}
-                          className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700"
+                          className={`${btnPrimary} min-h-[34px] text-xs px-3`}
                         >
                           Open
                         </button>
@@ -290,7 +305,7 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                           type="button"
                           onClick={() => onDismissAlert(alert)}
                           aria-label="Dismiss alert"
-                          className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                          className={`${btnGhost} w-8 h-8 p-0`}
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -303,28 +318,32 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
           )}
 
           {notifications.length === 0 ? (
-            <div className="py-10 text-center space-y-1.5">
-              <Bell className="w-7 h-7 text-zinc-300 dark:text-zinc-600 mx-auto" />
-              <p className="text-xs text-zinc-500">No notifications yet.</p>
-            </div>
+            <EmptyState
+              icon={Bell}
+              title="All caught up"
+              description="Challenge invites, peer nudges, and campus notices will appear here."
+            />
           ) : (
-            <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            <div className="divide-y divide-zinc-200/80 dark:divide-white/[0.07]">
               {notifications.map((n) => (
-                <div key={n.id} className="py-3.5 flex items-start justify-between gap-3">
+                <div
+                  key={n.id}
+                  className="py-3.5 first:pt-1 last:pb-1 flex items-start justify-between gap-3"
+                >
                   <div className="flex items-start gap-2.5 min-w-0">
                     <span
                       className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
-                        !n.read ? 'bg-blue-600' : 'bg-transparent'
+                        !n.read ? 'bg-blue-500' : 'bg-transparent'
                       }`}
                     />
                     <div className="min-w-0">
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 capitalize">
                         {n.category}
                       </p>
-                      <p className="text-sm font-semibold text-zinc-950 dark:text-white mt-0.5">
+                      <p className="text-sm font-medium text-zinc-950 dark:text-white mt-0.5">
                         {n.title}
                       </p>
-                      <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-0.5 leading-relaxed">
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5 leading-relaxed">
                         {n.body}
                       </p>
                     </div>
@@ -333,7 +352,7 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                     <button
                       type="button"
                       onClick={() => onMarkNotificationRead(n.id)}
-                      className="px-2.5 py-1 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 shrink-0 transition-colors"
+                      className={`${btnSecondary} min-h-[34px] text-xs px-2.5 shrink-0`}
                     >
                       Mark Read
                     </button>
@@ -342,18 +361,15 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
               ))}
             </div>
           )}
-        </section>
+        </Surface>
 
-        <section className="lg:col-span-5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-          <div className="border-b border-zinc-100 dark:border-zinc-800 pb-3">
-            <h3 className="text-base font-bold text-zinc-950 dark:text-white">
-              Notification Preferences
-            </h3>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Choose which reminders and updates you receive.
-            </p>
-          </div>
-          <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs text-zinc-700 dark:text-zinc-300">
+        <Surface className="lg:col-span-5 p-5 space-y-4">
+          <SectionHeader
+            title="Notification Preferences"
+            description="Choose which reminders and updates you receive."
+          />
+
+          <div className="divide-y divide-zinc-200/80 dark:divide-white/[0.07] text-xs text-zinc-700 dark:text-zinc-300">
             {(
               [
                 ['habitReminders', 'Habit reminders'],
@@ -365,7 +381,7 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                 ['achievements', 'Earned achievements'],
               ] as const
             ).map(([key, label]) => (
-              <div key={key} className="py-2.5 flex items-center justify-between gap-3">
+              <div key={key} className="py-3 flex items-center justify-between gap-3">
                 <span>{label}</span>
                 <SwitchToggle
                   checked={notifPrefs[key]}
@@ -380,8 +396,8 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
             ))}
           </div>
 
-          <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-3">
-            <div className="flex items-center justify-between text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+          <div className="pt-3 border-t border-zinc-200/80 dark:border-white/[0.07] space-y-3">
+            <div className="flex items-center justify-between text-xs font-medium text-zinc-800 dark:text-zinc-200">
               <span>Quiet Hours</span>
               <SwitchToggle
                 checked={quiet.enabled}
@@ -393,30 +409,34 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] text-zinc-500 mb-1">Start</label>
+                <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                  Start
+                </label>
                 <input
                   type="time"
                   value={quiet.startHour}
                   onChange={(e) =>
                     onSavePreferences({ quietHours: { ...quiet, startHour: e.target.value } })
                   }
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white font-mono"
+                  className={`${inputClass} h-9 font-mono text-xs`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-zinc-500 mb-1">End</label>
+                <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                  End
+                </label>
                 <input
                   type="time"
                   value={quiet.endHour}
                   onChange={(e) =>
                     onSavePreferences({ quietHours: { ...quiet, endHour: e.target.value } })
                   }
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white font-mono"
+                  className={`${inputClass} h-9 font-mono text-xs`}
                 />
               </div>
             </div>
           </div>
-        </section>
+        </Surface>
       </div>
     );
   }
@@ -424,9 +444,9 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
   return (
     <div className="space-y-5">
       {privateInfo?.warningMessage && (
-        <div className="p-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 flex items-start gap-3">
-          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-          <div className="text-xs text-amber-900 dark:text-amber-200">
+        <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/[0.08] flex items-start gap-3">
+          <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+          <div className="text-xs text-zinc-900 dark:text-amber-200">
             <p className="font-semibold">Administrator Notice</p>
             <p className="mt-0.5">{privateInfo.warningMessage}</p>
           </div>
@@ -435,330 +455,330 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Profile, Photo Upload, Character Avatar & Frame */}
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await onSaveProfile({
-              displayName: displayName.trim(),
-              username: username.trim().toLowerCase(),
-              avatarId,
-              photoDataUrl,
-              avatarFrame,
-              department: department.trim(),
-              hostel: hostel.trim(),
-              batch: batch.trim(),
-              year: year.trim(),
-              goals: goalsText
-                .split(',')
-                .map((s) => s.trim())
-                .filter(Boolean)
-                .slice(0, 10),
-              privacyLevel,
-              showOnLeaderboard,
-            });
-          }}
-          className="lg:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-3">
-            <h2 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
-              <User className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              Profile &amp; Academic Details
-            </h2>
-            <span className="text-xs font-medium text-zinc-500 capitalize">
-              Role: {isAdmin ? 'admin' : profile.role === 'admin' ? 'student' : profile.role} ·{' '}
-              {characterTier.rank}
-            </span>
-          </div>
+        <Surface className="lg:col-span-7 p-5">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await onSaveProfile({
+                displayName: displayName.trim(),
+                username: username.trim().toLowerCase(),
+                avatarId,
+                photoDataUrl,
+                avatarFrame,
+                department: department.trim(),
+                hostel: hostel.trim(),
+                batch: batch.trim(),
+                year: year.trim(),
+                goals: goalsText
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                  .slice(0, 10),
+                privacyLevel,
+                showOnLeaderboard,
+              });
+            }}
+            className="space-y-5"
+          >
+            <SectionHeader
+              title="Profile & Academic Details"
+              right={
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 capitalize">
+                  Role: {isAdmin ? 'admin' : profile.role === 'admin' ? 'student' : profile.role} ·{' '}
+                  {characterTier.rank}
+                </span>
+              }
+            />
 
-          {/* Custom Profile Photo Upload Row */}
-          <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/40 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <UserAvatar
-                displayName={displayName || profile.displayName}
-                avatarId={avatarId}
-                photoDataUrl={photoDataUrl}
-                avatarFrame={avatarFrame}
-                size="lg"
-              />
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-zinc-950 dark:text-white">
-                  {photoDataUrl ? 'Custom Profile Photo' : 'Character Avatar Active'}
-                </p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  {photoDataUrl
-                    ? 'Visible wherever your profile appears. Remove to switch back to a preset avatar.'
-                    : 'Upload a custom photo or select Scholar Owl, Coder Fox, or Athlete Falcon below.'}
-                </p>
+            {/* Custom Profile Photo Upload Row */}
+            <div className={`p-4 flex flex-wrap items-center justify-between gap-4 ${subSurfaceClass}`}>
+              <div className="flex items-center gap-3.5 min-w-0">
+                <UserAvatar
+                  displayName={displayName || profile.displayName}
+                  avatarId={avatarId}
+                  photoDataUrl={photoDataUrl}
+                  avatarFrame={avatarFrame}
+                  size="lg"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-zinc-950 dark:text-white">
+                    {photoDataUrl ? 'Custom Profile Photo' : 'Character Avatar Active'}
+                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {photoDataUrl
+                      ? 'Visible wherever your profile appears. Remove to switch back to a preset avatar.'
+                      : 'Upload a custom photo or choose Scholar Owl, Coder Fox, or Athlete Falcon.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setPhotoError(null);
+                    setPhotoBusy(true);
+                    try {
+                      const dataUrl = await processAvatarImageFile(file);
+                      setPhotoDataUrl(dataUrl);
+                    } catch (err) {
+                      setPhotoError(
+                        err instanceof Error ? err.message : 'Unable to process photo.'
+                      );
+                    } finally {
+                      setPhotoBusy(false);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={photoBusy}
+                  onClick={() => photoInputRef.current?.click()}
+                  className={`${btnSecondary} min-h-[38px] text-xs px-3`}
+                >
+                  <Camera className="w-3.5 h-3.5 text-blue-500" />
+                  {photoBusy ? 'Processing...' : photoDataUrl ? 'Change Photo' : 'Upload Photo'}
+                </button>
+                {photoDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setPhotoDataUrl('')}
+                    className={`${btnSecondary} min-h-[38px] text-xs px-3 text-rose-500 border-rose-500/30`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Remove
+                  </button>
+                )}
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <input
-                ref={photoInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  setPhotoError(null);
-                  setPhotoBusy(true);
-                  try {
-                    const dataUrl = await processAvatarImageFile(file);
-                    setPhotoDataUrl(dataUrl);
-                  } catch (err) {
-                    setPhotoError(err instanceof Error ? err.message : 'Unable to process photo.');
-                  } finally {
-                    setPhotoBusy(false);
-                    e.target.value = '';
-                  }
-                }}
-              />
-              <button
-                type="button"
-                disabled={photoBusy}
-                onClick={() => photoInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-              >
-                <Camera className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                {photoBusy ? 'Processing...' : photoDataUrl ? 'Change Photo' : 'Upload Photo'}
-              </button>
-              {photoDataUrl && (
-                <button
-                  type="button"
-                  onClick={() => setPhotoDataUrl('')}
-                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium rounded-lg border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+            {photoError && <p className="text-xs text-rose-500">{photoError}</p>}
+
+            {/* Character Avatar Picker */}
+            <div className="space-y-2">
+              <span className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                Preset Character Avatars
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {AVATAR_CATALOG.map((av) => {
+                  const selected = !photoDataUrl && avatarId === av.id;
+                  return (
+                    <button
+                      key={av.id}
+                      type="button"
+                      onClick={() => {
+                        setAvatarId(av.id);
+                        setPhotoDataUrl('');
+                      }}
+                      className={`relative p-3.5 rounded-lg border text-left transition-colors ${
+                        selected
+                          ? 'border-blue-500/50 bg-blue-500/[0.08]'
+                          : 'border-zinc-200/80 dark:border-white/[0.07] hover:bg-zinc-50 dark:hover:bg-white/[0.03]'
+                      }`}
+                    >
+                      {selected && (
+                        <span className="absolute top-2.5 right-2.5 w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center">
+                          <Check className="w-3 h-3" />
+                        </span>
+                      )}
+                      <img
+                        src={av.imagePath}
+                        alt={av.label}
+                        className="w-12 h-12 rounded-full object-cover mb-2.5 border border-zinc-200 dark:border-white/[0.1]"
+                      />
+                      <p className="text-xs font-semibold text-zinc-950 dark:text-white">
+                        {av.label}
+                      </p>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                        {av.roleTitle}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Avatar Frame Picker */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400 inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-blue-500" />
+                  Avatar Frame Customization
+                </span>
+                <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  Unlocks with Level, Streak, or Store
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {AVATAR_FRAMES.map((frame) => {
+                  const unlocked = isAvatarFrameUnlocked(
+                    frame,
+                    profile.level,
+                    profile.streakBest || 0,
+                    profile.unlockedItems || []
+                  );
+                  const selected = avatarFrame === frame.id;
+                  return (
+                    <button
+                      key={frame.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => setAvatarFrame(frame.id)}
+                      className={`p-2.5 rounded-lg border text-left transition-colors ${
+                        selected
+                          ? 'border-blue-500/50 bg-blue-500/[0.08]'
+                          : 'border-zinc-200/80 dark:border-white/[0.07] hover:bg-zinc-50 dark:hover:bg-white/[0.03]'
+                      } disabled:opacity-45`}
+                    >
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <span className="text-xs font-medium text-zinc-900 dark:text-white truncate">
+                          {frame.label}
+                        </span>
+                        {!unlocked && <Lock className="w-3 h-3 text-zinc-400 shrink-0" />}
+                      </div>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {unlocked ? (selected ? 'Equipped' : 'Available') : frame.unlockHint}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                  Display Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                  Username
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                  Department
+                </label>
+                <input
+                  type="text"
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                  placeholder="e.g., B.Tech CSE"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                  Hostel
+                </label>
+                <input
+                  type="text"
+                  value={hostel}
+                  onChange={(e) => setHostel(e.target.value)}
+                  placeholder="e.g., Hostel H4"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                  Batch
+                </label>
+                <input
+                  type="text"
+                  value={batch}
+                  onChange={(e) => setBatch(e.target.value)}
+                  placeholder="e.g., 2026-2030"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                  Academic Year
+                </label>
+                <input
+                  type="text"
+                  value={year}
+                  onChange={(e) => setYear(e.target.value)}
+                  placeholder="e.g., 1st Year"
+                  className={inputClass}
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                  Personal Goals (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={goalsText}
+                  onChange={(e) => setGoalsText(e.target.value)}
+                  placeholder="Deep study, DSA mastery, Daily reading"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                  Profile Visibility
+                </label>
+                <select
+                  value={privacyLevel}
+                  onChange={(e) => setPrivacyLevel(e.target.value as PrivacyLevel)}
+                  className={`${selectClass} w-full`}
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Remove
-                </button>
-              )}
+                  <option value="private">Private</option>
+                  <option value="friends">Friends only</option>
+                  <option value="public">Public</option>
+                </select>
+              </div>
+              <div className={`flex items-center justify-between gap-3 px-3.5 py-2.5 self-end ${subSurfaceClass}`}>
+                <span className="text-xs text-zinc-700 dark:text-zinc-300">
+                  Show rank on leaderboards
+                </span>
+                <SwitchToggle
+                  checked={showOnLeaderboard}
+                  label="Show my rank on public leaderboards"
+                  onChange={setShowOnLeaderboard}
+                />
+              </div>
             </div>
-          </div>
 
-          {photoError && (
-            <p className="text-xs text-red-600 dark:text-red-400">{photoError}</p>
-          )}
+            <div className="pt-3 border-t border-zinc-200/80 dark:border-white/[0.07] flex justify-end">
+              <button type="submit" className={btnPrimary}>
+                Save Profile Changes
+              </button>
+            </div>
+          </form>
+        </Surface>
 
-          {/* Character Avatar Picker */}
-          <div className="space-y-2">
-            <span className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-              Preset Character Avatars
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {AVATAR_CATALOG.map((av) => {
-                const selected = !photoDataUrl && avatarId === av.id;
-                return (
-                  <button
-                    key={av.id}
-                    type="button"
-                    onClick={() => {
-                      setAvatarId(av.id);
-                      setPhotoDataUrl('');
-                    }}
-                    className={`relative p-3.5 rounded-xl border text-left transition-colors ${
-                      selected
-                        ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30'
-                        : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
-                    }`}
-                  >
-                    {selected && (
-                      <span className="absolute top-2.5 right-2.5 w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center">
-                        <Check className="w-3 h-3" />
-                      </span>
-                    )}
-                    <img
-                      src={av.imagePath}
-                      alt={av.label}
-                      className="w-12 h-12 rounded-full object-cover mb-2.5 border border-zinc-200 dark:border-zinc-700"
-                    />
-                    <p className="text-xs font-semibold text-zinc-950 dark:text-white">{av.label}</p>
-                    <p className="text-[11px] text-zinc-500 mt-0.5">{av.roleTitle}</p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Unlockable Avatar Frame Picker (GAM-10) */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 inline-flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                Avatar Frame Customization
-              </span>
-              <span className="text-[11px] text-zinc-500">Unlocks with Level, Streak, or Store</span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {AVATAR_FRAMES.map((frame) => {
-                const unlocked = isAvatarFrameUnlocked(
-                  frame,
-                  profile.level,
-                  profile.streakBest || 0,
-                  profile.unlockedItems || []
-                );
-                const selected = avatarFrame === frame.id;
-                return (
-                  <button
-                    key={frame.id}
-                    type="button"
-                    disabled={!unlocked}
-                    onClick={() => setAvatarFrame(frame.id)}
-                    className={`p-2.5 rounded-xl border text-left transition-colors ${
-                      selected
-                        ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30'
-                        : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
-                    } disabled:opacity-50`}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                      <span className="text-xs font-semibold text-zinc-900 dark:text-white truncate">
-                        {frame.label}
-                      </span>
-                      {!unlocked && <Lock className="w-3 h-3 text-zinc-400 shrink-0" />}
-                    </div>
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                      {unlocked ? (selected ? 'Equipped' : 'Available') : frame.unlockHint}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                Display Name
-              </label>
-              <input
-                type="text"
-                required
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                Username
-              </label>
-              <input
-                type="text"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                Department
-              </label>
-              <input
-                type="text"
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-                placeholder="e.g., B.Tech CSE"
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                Hostel
-              </label>
-              <input
-                type="text"
-                value={hostel}
-                onChange={(e) => setHostel(e.target.value)}
-                placeholder="e.g., Hostel H4"
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                Batch
-              </label>
-              <input
-                type="text"
-                value={batch}
-                onChange={(e) => setBatch(e.target.value)}
-                placeholder="e.g., 2026-2030"
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                Academic Year
-              </label>
-              <input
-                type="text"
-                value={year}
-                onChange={(e) => setYear(e.target.value)}
-                placeholder="e.g., 1st Year"
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-              />
-            </div>
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                Personal Goals (comma-separated)
-              </label>
-              <input
-                type="text"
-                value={goalsText}
-                onChange={(e) => setGoalsText(e.target.value)}
-                placeholder="Deep study, DSA mastery, Daily reading"
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                Profile Visibility
-              </label>
-              <select
-                value={privacyLevel}
-                onChange={(e) => setPrivacyLevel(e.target.value as PrivacyLevel)}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-              >
-                <option value="private">Private</option>
-                <option value="friends">Friends only</option>
-                <option value="public">Public</option>
-              </select>
-            </div>
-            <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800">
-              <span className="text-xs text-zinc-700 dark:text-zinc-300">
-                Show rank on leaderboards
-              </span>
-              <SwitchToggle
-                checked={showOnLeaderboard}
-                label="Show my rank on public leaderboards"
-                onChange={setShowOnLeaderboard}
-              />
-            </div>
-          </div>
-
-          <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 flex justify-end">
-            <button
-              type="submit"
-              className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
-            >
-              Save Profile Changes
-            </button>
-          </div>
-        </form>
-
-        {/* Right Column: Accessibility, Sessions, Data Export & Support */}
+        {/* Right Column: Accessibility, Permissions, Widget, Sessions, Security & Support */}
         <div className="lg:col-span-5 space-y-5">
-          <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-            <div className="border-b border-zinc-100 dark:border-zinc-800 pb-3">
-              <h3 className="text-base font-bold text-zinc-950 dark:text-white">
-                Display &amp; Accessibility
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Preferences update right away.
-              </p>
-            </div>
-            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs text-zinc-700 dark:text-zinc-300">
-              <div className="py-2.5 flex items-center justify-between">
+          <Surface className="p-5 space-y-4">
+            <SectionHeader
+              title="Display & Accessibility"
+              description="Theme and readability changes apply immediately."
+            />
+            <div className="divide-y divide-zinc-200/80 dark:divide-white/[0.07] text-xs text-zinc-700 dark:text-zinc-300">
+              <div className="py-3 flex items-center justify-between">
                 <span>Dark theme</span>
                 <SwitchToggle
                   checked={acc.darkMode}
@@ -768,7 +788,7 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                   }
                 />
               </div>
-              <div className="py-2.5 flex items-center justify-between">
+              <div className="py-3 flex items-center justify-between">
                 <span>Larger readable text</span>
                 <SwitchToggle
                   checked={acc.largeText}
@@ -778,7 +798,7 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                   }
                 />
               </div>
-              <div className="py-2.5 flex items-center justify-between">
+              <div className="py-3 flex items-center justify-between">
                 <span>High-contrast mode</span>
                 <SwitchToggle
                   checked={acc.highContrast}
@@ -789,144 +809,138 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                 />
               </div>
             </div>
-          </section>
+          </Surface>
 
-          {/* App Permissions & Play Store Privacy */}
-          <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 space-y-3.5">
-            <div className="border-b border-zinc-100 dark:border-zinc-800 pb-3">
-              <h3 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                App Permissions &amp; Privacy
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Control mobile permissions for reminders, proof uploads, and offline storage.
-              </p>
-            </div>
-            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
-              <div className="py-2 flex items-center justify-between gap-2">
-                <span className="text-zinc-700 dark:text-zinc-300">Notifications &amp; Reminders</span>
-                <span
-                  className={`font-semibold capitalize ${
+          {/* App Permissions & Privacy */}
+          <Surface className="p-5 space-y-3.5">
+            <SectionHeader
+              title="App Permissions & Privacy"
+              description="Manage mobile device permissions for reminders, camera uploads, and offline caching."
+              right={<ShieldCheck className="w-4 h-4 text-blue-500" />}
+            />
+            <div className="divide-y divide-zinc-200/80 dark:divide-white/[0.07] text-xs">
+              <div className="py-2.5 flex items-center justify-between gap-2">
+                <span className="text-zinc-700 dark:text-zinc-300">
+                  Notifications &amp; Reminders
+                </span>
+                <StatusText
+                  tone={
                     devicePermissions.notifications === 'granted'
-                      ? 'text-emerald-600 dark:text-emerald-400'
+                      ? 'emerald'
                       : devicePermissions.notifications === 'denied'
-                      ? 'text-red-600 dark:text-red-400'
-                      : 'text-zinc-500'
-                  }`}
+                      ? 'rose'
+                      : 'neutral'
+                  }
                 >
                   {devicePermissions.notifications === 'granted'
                     ? 'Allowed'
                     : devicePermissions.notifications === 'denied'
                     ? 'Blocked'
                     : 'Not requested'}
-                </span>
+                </StatusText>
               </div>
-              <div className="py-2 flex items-center justify-between gap-2">
+              <div className="py-2.5 flex items-center justify-between gap-2">
                 <span className="text-zinc-700 dark:text-zinc-300">Camera &amp; Proof Photos</span>
-                <span
-                  className={`font-semibold capitalize ${
+                <StatusText
+                  tone={
                     devicePermissions.camera === 'granted'
-                      ? 'text-emerald-600 dark:text-emerald-400'
+                      ? 'emerald'
                       : devicePermissions.camera === 'denied'
-                      ? 'text-red-600 dark:text-red-400'
-                      : 'text-zinc-500'
-                  }`}
+                      ? 'rose'
+                      : 'neutral'
+                  }
                 >
                   {devicePermissions.camera === 'granted'
                     ? 'Allowed'
                     : devicePermissions.camera === 'denied'
                     ? 'Blocked'
                     : 'Ask on upload'}
-                </span>
+                </StatusText>
               </div>
-              <div className="py-2 flex items-center justify-between gap-2">
+              <div className="py-2.5 flex items-center justify-between gap-2">
                 <span className="text-zinc-700 dark:text-zinc-300">Offline Habit Storage</span>
-                <span
-                  className={`font-semibold capitalize ${
-                    devicePermissions.persistentStorage === 'granted'
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-zinc-500'
-                  }`}
+                <StatusText
+                  tone={devicePermissions.persistentStorage === 'granted' ? 'emerald' : 'neutral'}
                 >
                   {devicePermissions.persistentStorage === 'granted' ? 'Protected' : 'Standard'}
-                </span>
+                </StatusText>
               </div>
             </div>
             {onOpenPermissionsSetup && (
               <button
                 type="button"
                 onClick={onOpenPermissionsSetup}
-                className="w-full py-2.5 min-h-[40px] text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
+                className={`${btnSecondary} w-full text-xs`}
               >
                 Manage App Permissions &amp; Setup
               </button>
             )}
-          </section>
+          </Surface>
 
           {/* Home Screen Widget & App Install */}
-          <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 space-y-3.5">
-            <div className="border-b border-zinc-100 dark:border-zinc-800 pb-3">
-              <h3 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
-                <Smartphone className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                Home Screen Widget &amp; App Install
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Install StrideCampus on Android/iOS and pin the Quick Habit Widget to check off
-                habits right from your phone home screen.
-              </p>
-            </div>
+          <Surface className="p-5 space-y-3.5">
+            <SectionHeader
+              title="Home Screen Widget & App Install"
+              description="Install StrideCampus on Android or iOS and pin the Quick Habit Widget to check off habits directly."
+              right={<Smartphone className="w-4 h-4 text-blue-500" />}
+            />
             <div className="flex flex-wrap items-center gap-2.5">
               <PWAInstallButton showGuideEvenIfUnsupported label="Install App" />
               {onOpenWidgetMode && (
                 <button
                   type="button"
                   onClick={onOpenWidgetMode}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                  className={`${btnSecondary} text-xs`}
                 >
-                  <Smartphone className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <Smartphone className="w-3.5 h-3.5 text-blue-500" />
                   Launch Home Widget Mode
                 </button>
               )}
             </div>
-          </section>
+          </Surface>
 
-          {/* Session & Device Management (ACC-11) */}
-          <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
-            <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
-              <h3 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
-                <Laptop className="w-4 h-4 text-zinc-500" />
-                Active Devices &amp; Sessions
-              </h3>
-              <span className="text-xs text-zinc-400 tabular-nums">
-                {sessions.filter((s) => !s.revoked).length} active
-              </span>
-            </div>
+          {/* Active Devices & Sessions */}
+          <Surface className="p-5 space-y-3">
+            <SectionHeader
+              title="Active Devices & Sessions"
+              right={
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  {sessions.filter((s) => !s.revoked).length} active
+                </span>
+              }
+            />
             {sessions.length === 0 ? (
-              <p className="text-xs text-zinc-500">Current session active on this browser.</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Current session active on this browser.
+              </p>
             ) : (
-              <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
+              <div className="divide-y divide-zinc-200/80 dark:divide-white/[0.07] text-xs">
                 {sessions.map((sess) => {
                   const isCurrent = sess.id === currentSessionId;
                   return (
-                    <div key={sess.id} className="py-2.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-zinc-900 dark:text-white truncate">
-                          {sess.deviceLabel}{' '}
-                          {isCurrent && (
-                            <span className="text-blue-600 dark:text-blue-400 font-medium">
-                              (Current)
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-[11px] text-zinc-500 truncate">
-                          {sess.platform} · {sess.revoked ? 'Revoked' : 'Active'}
-                        </p>
+                    <div
+                      key={sess.id}
+                      className="py-2.5 first:pt-1 last:pb-1 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Laptop className="w-4 h-4 text-zinc-400 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="font-medium text-zinc-900 dark:text-white truncate">
+                            {sess.deviceLabel}{' '}
+                            {isCurrent && (
+                              <span className="text-blue-500 font-medium">(Current)</span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                            {sess.platform} · {sess.revoked ? 'Revoked' : 'Active'}
+                          </p>
+                        </div>
                       </div>
                       {!isCurrent && !sess.revoked && (
                         <button
                           type="button"
                           onClick={() => onRevokeSession(sess.id)}
-                          className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0"
+                          className={`${btnSecondary} min-h-[32px] text-[11px] px-2.5`}
                         >
                           Revoke
                         </button>
@@ -936,14 +950,14 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                 })}
               </div>
             )}
-          </section>
+          </Surface>
 
-          {/* Data Export, Account Status & Permanent Deletion (ACC-10, ACC-12) */}
-          <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-            <h3 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
-              <Shield className="w-4 h-4 text-zinc-500" />
-              Data Export &amp; Account Security
-            </h3>
+          {/* Data Export, Account Status & Security */}
+          <Surface className="p-5 space-y-4">
+            <SectionHeader
+              title="Data Export & Account Security"
+              right={<Shield className="w-4 h-4 text-zinc-400" />}
+            />
             <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
               Signed in as {privateInfo?.email || 'Verified Account'} · Status:{' '}
               <strong className="capitalize text-zinc-900 dark:text-zinc-100">
@@ -954,7 +968,7 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
               <button
                 type="button"
                 onClick={onExportData}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                className={`${btnSecondary} text-xs`}
               >
                 <Download className="w-3.5 h-3.5" />
                 Export Personal Data (JSON)
@@ -967,7 +981,7 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                       privateInfo?.accountStatus === 'deactivated' ? 'active' : 'deactivated',
                   })
                 }
-                className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
+                className={`${btnSecondary} text-xs text-amber-600 dark:text-amber-400 border-amber-500/30`}
               >
                 {privateInfo?.accountStatus === 'deactivated'
                   ? 'Reactivate Account'
@@ -976,31 +990,31 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
               <button
                 type="button"
                 onClick={() => setShowDeleteModal(true)}
-                className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                className={`${btnSecondary} text-xs text-rose-600 dark:text-rose-400 border-rose-500/30`}
               >
                 Delete Permanently
               </button>
               <button
                 type="button"
                 onClick={onSignOut}
-                className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors"
+                className={`${btnPrimary} text-xs`}
               >
                 Sign Out
               </button>
             </div>
-          </section>
+          </Surface>
 
-          {/* Help & Support Tickets (ADM-12) */}
-          <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-            <div className="border-b border-zinc-100 dark:border-zinc-800 pb-3 flex items-center justify-between">
-              <h3 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
-                <HelpCircle className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                Help &amp; Support
-              </h3>
-              <span className="text-xs text-zinc-400 tabular-nums">
-                {supportTickets.length} ticket{supportTickets.length === 1 ? '' : 's'}
-              </span>
-            </div>
+          {/* Help & Support Tickets */}
+          <Surface className="p-5 space-y-4">
+            <SectionHeader
+              title="Help & Support"
+              right={
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums inline-flex items-center gap-1.5">
+                  <HelpCircle className="w-3.5 h-3.5 text-blue-500" />
+                  {supportTickets.length} ticket{supportTickets.length === 1 ? '' : 's'}
+                </span>
+              }
+            />
 
             <form
               onSubmit={async (e) => {
@@ -1028,14 +1042,14 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                   value={ticketSubject}
                   onChange={(e) => setTicketSubject(e.target.value)}
                   placeholder="Subject"
-                  className="sm:col-span-2 px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+                  className={`${inputClass} sm:col-span-2 text-xs`}
                 />
                 <select
                   value={ticketCategory}
                   onChange={(e) =>
                     setTicketCategory(e.target.value as SupportTicketItem['category'])
                   }
-                  className="px-2.5 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+                  className={`${selectClass} text-xs`}
                 >
                   <option value="bug">Bug / Sync</option>
                   <option value="account">Account</option>
@@ -1049,68 +1063,58 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                 value={ticketMessage}
                 onChange={(e) => setTicketMessage(e.target.value)}
                 placeholder="Describe your question or issue..."
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+                className={`${textareaClass} text-xs`}
               />
-              <button
-                type="submit"
-                disabled={ticketBusy}
-                className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
-              >
+              <button type="submit" disabled={ticketBusy} className={btnPrimary}>
                 {ticketBusy ? 'Sending...' : 'Submit Support Request'}
               </button>
             </form>
 
             {supportTickets.length > 0 && (
-              <div className="divide-y divide-zinc-100 dark:divide-zinc-800 pt-2 border-t border-zinc-100 dark:border-zinc-800 text-xs">
+              <div className="divide-y divide-zinc-200/80 dark:divide-white/[0.07] pt-2 border-t border-zinc-200/80 dark:border-white/[0.07] text-xs">
                 {supportTickets.map((t) => (
                   <div key={t.id} className="py-2.5 space-y-0.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-zinc-900 dark:text-white">
+                      <span className="font-medium text-zinc-900 dark:text-white">
                         {t.subject}
                       </span>
-                      <span
-                        className={`capitalize font-medium ${
-                          t.status === 'resolved'
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-amber-600 dark:text-amber-400'
-                        }`}
+                      <StatusText
+                        tone={t.status === 'resolved' ? 'emerald' : 'amber'}
+                        className="capitalize"
                       >
                         {t.status.replace('_', ' ')}
-                      </span>
+                      </StatusText>
                     </div>
                     <p className="text-zinc-500 dark:text-zinc-400">{t.message}</p>
                     {t.adminReply && (
-                      <p className="text-blue-600 dark:text-blue-400 pt-0.5">
-                        Reply: {t.adminReply}
-                      </p>
+                      <p className="text-blue-500 pt-0.5">Reply: {t.adminReply}</p>
                     )}
                   </div>
                 ))}
               </div>
             )}
-          </section>
+          </Surface>
         </div>
       </div>
 
-      {/* Permanent Account Deletion Modal (ACC-10) */}
+      {/* Permanent Account Deletion Modal */}
       {showDeleteModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
+        <ModalShell
+          title="Permanently Delete Account"
+          subtitle="This action cannot be undone."
+          onClose={() => {
+            setShowDeleteModal(false);
+            setDeletePhrase('');
+          }}
+          maxWidth="max-w-md"
         >
-          <div className="max-w-md w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-4 shadow-xl">
-            <div className="space-y-1">
-              <h3 className="text-base font-bold text-red-600 dark:text-red-400">
-                Permanently Delete Account
-              </h3>
-              <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                This will permanently remove your tasks, habits, routines, check-in history, and
-                account profile. Export your data first if you wish to keep a copy.
-              </p>
-            </div>
+          <div className="space-y-4">
+            <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+              This will permanently remove your tasks, habits, routines, check-in history, and
+              account profile. Export your data first if you wish to keep a copy.
+            </p>
             <div>
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                 Type DELETE to confirm
               </label>
               <input
@@ -1118,7 +1122,7 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                 value={deletePhrase}
                 onChange={(e) => setDeletePhrase(e.target.value)}
                 placeholder="DELETE"
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white font-mono"
+                className={`${inputClass} font-mono`}
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -1128,7 +1132,7 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                   setShowDeleteModal(false);
                   setDeletePhrase('');
                 }}
-                className="px-3.5 py-2 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className={btnSecondary}
               >
                 Cancel
               </button>
@@ -1143,13 +1147,13 @@ export const AccountNotificationsView: React.FC<AccountNotificationsViewProps> =
                     setDeleting(false);
                   }
                 }}
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-40"
+                className={btnDanger}
               >
                 {deleting ? 'Deleting...' : 'Confirm Permanent Delete'}
               </button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   );

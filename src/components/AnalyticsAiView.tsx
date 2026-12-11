@@ -20,9 +20,19 @@ import {
   TaskItem,
   UserProfile,
 } from '../types/platform';
+import { auth } from '../lib/firebase';
 import { shiftDateKey, todayDateKey } from '../engines/trackingEngine';
 import { BADGE_CATALOG, STUDENT_CATEGORIES } from '../lib/catalog';
 import { HabitFormPayload } from './HabitsRoutinesView';
+import {
+  EmptyState,
+  SectionHeader,
+  SegmentedTabs,
+  Surface,
+  btnPrimary,
+  btnSecondary,
+  subSurfaceClass,
+} from './ui/Primitives';
 
 interface AiRecommendation {
   title: string;
@@ -136,9 +146,17 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
     setAiError(null);
     setAiLoading(true);
     try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Please sign in with a verified account before requesting AI suggestions.');
+      }
+      const idToken = await currentUser.getIdToken();
       const res = await fetch('/api/ai/recommendations', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           consentGranted: aiConsent,
           goals: profile.goals || ['Study consistency', 'Health'],
@@ -163,112 +181,102 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Top Insights */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-zinc-500">
-            <span className="font-medium">This 7d vs Prior 7d</span>
-            {periodDelta >= 0 ? (
-              <TrendingUp className="w-4 h-4 text-emerald-600" />
-            ) : (
-              <TrendingDown className="w-4 h-4 text-amber-500" />
-            )}
+      {/* Unified 4-Cell Metric Strip */}
+      <Surface className="overflow-hidden">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-zinc-200/80 dark:divide-white/[0.08]">
+          <div className="p-5 space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+              <span className="font-medium">This 7d vs Prior 7d</span>
+              {periodDelta >= 0 ? (
+                <TrendingUp className="w-4 h-4 text-emerald-500" />
+              ) : (
+                <TrendingDown className="w-4 h-4 text-amber-500" />
+              )}
+            </div>
+            <p className="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white tabular-nums">
+              {this7Count}{' '}
+              <span
+                className={`text-xs font-mono font-semibold ${
+                  periodDelta >= 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                ({periodDelta >= 0 ? '+' : ''}
+                {periodPct}%)
+              </span>
+            </p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+              Prior 7 days: {prev7Count} check-ins
+            </p>
           </div>
-          <p className="text-2xl font-bold text-zinc-950 dark:text-white tabular-nums">
-            {this7Count}{' '}
-            <span
-              className={`text-xs font-mono font-semibold ${
-                periodDelta >= 0
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-amber-600 dark:text-amber-400'
-              }`}
-            >
-              ({periodDelta >= 0 ? '+' : ''}
-              {periodPct}%)
-            </span>
-          </p>
-          <p className="text-xs text-zinc-500 tabular-nums">
-            Prior 7 days: {prev7Count} check-ins
-          </p>
-        </div>
 
-        <div className="p-5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-2">
-          <div className="flex items-center justify-between text-xs text-zinc-500">
-            <span className="font-medium">Task Completion</span>
-            <span className="font-mono tabular-nums text-zinc-600 dark:text-zinc-300">
-              {completedTasks}/{totalTasks}
-            </span>
+          <div className="p-5 space-y-2">
+            <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+              <span className="font-medium">Task Completion</span>
+              <span className="font-mono tabular-nums text-zinc-600 dark:text-zinc-300">
+                {completedTasks}/{totalTasks}
+              </span>
+            </div>
+            <p className="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white tabular-nums">
+              {taskCompletionRate}%
+            </p>
+            <div className="h-1.5 rounded-full bg-zinc-200 dark:bg-white/[0.08] overflow-hidden">
+              <div
+                className="h-full bg-blue-500 rounded-full transition-all duration-300"
+                style={{ width: `${taskCompletionRate}%` }}
+              />
+            </div>
           </div>
-          <p className="text-2xl font-bold text-zinc-950 dark:text-white tabular-nums">
-            {taskCompletionRate}%
-          </p>
-          <div className="h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
-            <div
-              className="h-full bg-blue-600 rounded-full transition-all duration-300"
-              style={{ width: `${taskCompletionRate}%` }}
-            />
-          </div>
-        </div>
 
-        <div className="p-5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-zinc-500">
-            <span className="font-medium">Routines &amp; Challenges</span>
-            <CheckCircle2 className="w-4 h-4 text-blue-600" />
+          <div className="p-5 space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+              <span className="font-medium">Routines &amp; Challenges</span>
+              <CheckCircle2 className="w-4 h-4 text-blue-500" />
+            </div>
+            <p className="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white tabular-nums">
+              {routines.length} · {completedChallenges}/{participations.length}
+            </p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+              {totalCheckinsDone} habit logs · {habits.length} habits
+            </p>
           </div>
-          <p className="text-2xl font-bold text-zinc-950 dark:text-white tabular-nums">
-            {routines.length} · {completedChallenges}/{participations.length}
-          </p>
-          <p className="text-xs text-zinc-500 tabular-nums">
-            {totalCheckinsDone} total habit logs · {habits.length} habits
-          </p>
-        </div>
 
-        <div className="p-5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-zinc-500">
-            <span className="font-medium">Strongest Habit</span>
-            <Flame className="w-4 h-4 text-amber-500" />
+          <div className="p-5 space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+              <span className="font-medium">Strongest Habit</span>
+              <Flame className="w-4 h-4 text-amber-500" />
+            </div>
+            <p className="text-[15px] font-semibold text-zinc-950 dark:text-white truncate pt-0.5">
+              {topHabit ? topHabit.title : 'No active streak yet'}
+            </p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+              {topHabit
+                ? `${topHabit.currentStreak || 0}d current · ${topHabit.bestStreak || 0}d best`
+                : 'Log a check-in to begin'}
+            </p>
           </div>
-          <p className="text-lg font-bold text-zinc-950 dark:text-white truncate pt-0.5">
-            {topHabit ? topHabit.title : 'No active streak yet'}
-          </p>
-          <p className="text-xs text-zinc-500 tabular-nums">
-            {topHabit
-              ? `${topHabit.currentStreak || 0}d current · ${topHabit.bestStreak || 0}d best`
-              : 'Log a check-in to begin'}
-          </p>
         </div>
-      </div>
+      </Surface>
 
       {/* Charts Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <section className="lg:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-3">
-            <div>
-              <h2 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
-                <BarChart3 className="w-4 h-4 text-blue-600" />
-                {trendRange === '7d' ? '7-Day Habit Trend' : '30-Day Habit Trend'}
-              </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Completed and partial check-ins per day
-              </p>
-            </div>
-            <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
-              {(['7d', '30d'] as const).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setTrendRange(r)}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md ${
-                    trendRange === r
-                      ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                      : 'text-zinc-500'
-                  }`}
-                >
-                  {r === '7d' ? '7 Days' : '30 Days'}
-                </button>
-              ))}
-            </div>
-          </div>
+        <Surface className="lg:col-span-7 p-5 space-y-4">
+          <SectionHeader
+            title={trendRange === '7d' ? '7-Day Habit Trend' : '30-Day Habit Trend'}
+            description="Completed and partial check-ins per day."
+            right={
+              <SegmentedTabs<'7d' | '30d'>
+                ariaLabel="Chart timeframe"
+                value={trendRange}
+                onChange={setTrendRange}
+                items={[
+                  { id: '7d', label: '7 Days' },
+                  { id: '30d', label: '30 Days' },
+                ]}
+              />
+            }
+          />
 
           <svg
             viewBox="0 0 420 164"
@@ -285,7 +293,7 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
                 y2={yPos}
                 stroke="currentColor"
                 strokeDasharray="3 3"
-                className="text-zinc-200 dark:text-zinc-800"
+                className="text-zinc-200 dark:text-white/[0.08]"
               />
             ))}
             {dailySeries.map((pt, idx) => {
@@ -305,11 +313,11 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
                     y={y}
                     width={barWidth}
                     height={Math.max(4, barHeight)}
-                    rx={trendRange === '7d' ? 5 : 2}
+                    rx={trendRange === '7d' ? 4 : 2}
                     className={
                       pt.count > 0
-                        ? 'fill-blue-600 group-hover:fill-blue-700 transition-colors'
-                        : 'fill-zinc-200 dark:fill-zinc-800'
+                        ? 'fill-blue-600 dark:fill-blue-500 group-hover:fill-blue-400 transition-colors'
+                        : 'fill-zinc-200 dark:fill-white/[0.08]'
                     }
                   />
                   {trendRange === '7d' && (
@@ -327,7 +335,7 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
                       x={x + barWidth / 2}
                       y={148}
                       textAnchor="middle"
-                      className="fill-zinc-500 text-[9px] font-mono tabular-nums"
+                      className="fill-zinc-500 dark:fill-zinc-400 text-[9px] font-mono tabular-nums"
                     >
                       {pt.dateKey.slice(5)}
                     </text>
@@ -336,26 +344,28 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
               );
             })}
           </svg>
-        </section>
+        </Surface>
 
         {/* Category Breakdown & Missed Patterns */}
-        <section className="lg:col-span-5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-          <div className="border-b border-zinc-100 dark:border-zinc-800 pb-3">
-            <h2 className="text-base font-bold text-zinc-950 dark:text-white">
-              Category &amp; Missed Patterns
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Consistency rates and friction days
-            </p>
-          </div>
+        <Surface className="lg:col-span-5 p-5 space-y-4">
+          <SectionHeader
+            title="Category & Missed Patterns"
+            description="Consistency rates and weekday friction insights."
+            right={<BarChart3 className="w-4 h-4 text-zinc-400" />}
+          />
+
           {categoryStats.length === 0 ? (
-            <p className="text-xs text-zinc-500 py-4">Add habits to view category progress.</p>
+            <EmptyState
+              icon={BarChart3}
+              title="No habit data yet"
+              description="Add a habit and log check-ins to reveal category breakdown."
+            />
           ) : (
             <div className="space-y-3.5">
               {categoryStats.map((cat) => (
                 <div key={cat.category} className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold capitalize text-zinc-950 dark:text-white">
+                    <span className="font-medium capitalize text-zinc-950 dark:text-white">
                       {cat.category}
                     </span>
                     <span className="text-zinc-500 dark:text-zinc-400 tabular-nums">
@@ -363,9 +373,9 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
                       {cat.habitCount === 1 ? '' : 's'}
                     </span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-zinc-200 dark:bg-white/[0.08] overflow-hidden">
                     <div
-                      className="h-full bg-emerald-600 rounded-full transition-all duration-300"
+                      className="h-full bg-emerald-500 rounded-full transition-all duration-300"
                       style={{ width: `${cat.rate}%` }}
                     />
                   </div>
@@ -374,12 +384,12 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
             </div>
           )}
 
-          <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
+          <div className="pt-3 border-t border-zinc-200/80 dark:border-white/[0.07] space-y-1.5">
             <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
               Missed-Day Pattern Insight
             </p>
             {worstWeekday && worstWeekday.count > 0 ? (
-              <p className="text-xs text-zinc-600 dark:text-zinc-400">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 Most missed check-ins occurred on{' '}
                 <strong className="text-zinc-950 dark:text-white">{worstWeekday.dayName}</strong> (
                 {worstWeekday.count} missed).
@@ -395,79 +405,72 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
                 )}
               </p>
             ) : (
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 No missed-day pattern detected yet — keep protecting streak days with planned rest.
               </p>
             )}
           </div>
-        </section>
+        </Surface>
       </div>
 
-      {/* Personal Milestones Timeline */}
-      <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
-        <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
-          <div>
-            <h2 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
-              <Award className="w-4 h-4 text-emerald-600" />
-              Personal Milestones
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Earned badges, peak streak, and challenge completions
-            </p>
-          </div>
-          <span className="text-xs font-mono text-zinc-500">
-            {earnedBadges.length}/{BADGE_CATALOG.length} badges
-          </span>
-        </div>
+      {/* Personal Milestones */}
+      <Surface className="p-5 space-y-4">
+        <SectionHeader
+          title="Personal Milestones"
+          description="Earned badges, peak streak, and progression standing."
+          right={
+            <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400 tabular-nums">
+              {earnedBadges.length}/{BADGE_CATALOG.length} badges
+            </span>
+          }
+        />
 
         <div className="flex flex-wrap gap-2.5 text-xs">
-          <div className="px-3 py-2 rounded-lg bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800">
-            <span className="text-zinc-500">Level:</span>{' '}
-            <strong className="text-zinc-950 dark:text-white">{profile.level}</strong>
+          <div className={`px-3 py-2 ${subSurfaceClass}`}>
+            <span className="text-zinc-500 dark:text-zinc-400">Level:</span>{' '}
+            <strong className="text-zinc-950 dark:text-white tabular-nums">{profile.level}</strong>
           </div>
-          <div className="px-3 py-2 rounded-lg bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800">
-            <span className="text-zinc-500">Peak Streak:</span>{' '}
-            <strong className="text-zinc-950 dark:text-white">{profile.streakBest || 0}d</strong>
+          <div className={`px-3 py-2 ${subSurfaceClass}`}>
+            <span className="text-zinc-500 dark:text-zinc-400">Peak Streak:</span>{' '}
+            <strong className="text-zinc-950 dark:text-white tabular-nums">
+              {profile.streakBest || 0}d
+            </strong>
           </div>
           {earnedBadges.map((b) => (
             <div
               key={b.id}
-              className="px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-semibold"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium"
             >
+              <Award className="w-3.5 h-3.5" />
               {b.title}
             </div>
           ))}
         </div>
-      </section>
+      </Surface>
 
       {/* Personalized Habit Suggestions */}
-      <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-100 dark:border-zinc-800 pb-4">
-          <div className="space-y-1 max-w-2xl">
-            <h2 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              Personalized Habit Suggestions
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-              Get 3 tailored habit ideas based on your goals and category trends. Private notes and personal details stay private.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={!aiConsent || aiLoading}
-            onClick={handleFetchAiRecommendations}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
-          >
-            {aiLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5" />
-            )}
-            {aiLoading ? 'Generating...' : 'Generate Suggestions'}
-          </button>
-        </div>
+      <Surface className="p-5 space-y-4">
+        <SectionHeader
+          title="Personalized Habit Suggestions"
+          description="Get 3 tailored habit ideas based on your stated goals and category trends. Private notes remain private."
+          right={
+            <button
+              type="button"
+              disabled={!aiConsent || aiLoading}
+              onClick={handleFetchAiRecommendations}
+              className={btnPrimary}
+            >
+              {aiLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Sparkles className="w-4 h-4" />
+              )}
+              {aiLoading ? 'Generating...' : 'Generate Suggestions'}
+            </button>
+          }
+        />
 
-        <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-800">
+        <div className={`flex items-center justify-between gap-4 p-3.5 ${subSurfaceClass}`}>
           <span className="text-xs text-zinc-700 dark:text-zinc-300">
             Allow using my stated goals and habit summary to generate suggestions.
           </span>
@@ -489,23 +492,25 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
           </button>
         </div>
 
-        {aiError && <p className="text-xs text-red-600 dark:text-red-400">{aiError}</p>}
+        {aiError && (
+          <p className="text-xs text-rose-600 dark:text-rose-400">{aiError}</p>
+        )}
 
         {recommendations.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
             {recommendations.map((rec, idx) => (
               <div
                 key={`${rec.title}-${idx}`}
-                className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/40 flex flex-col justify-between gap-3"
+                className={`p-4 flex flex-col justify-between gap-3 ${subSurfaceClass}`}
               >
                 <div className="space-y-1.5">
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums capitalize">
                     {rec.category} · {rec.targetValue} {rec.unit} · min {rec.minCompletion}
                   </p>
-                  <h4 className="text-sm font-bold text-zinc-950 dark:text-white">
+                  <h4 className="text-sm font-semibold text-zinc-950 dark:text-white">
                     {rec.title}
                   </h4>
-                  <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                     {rec.rationale}
                   </p>
                 </div>
@@ -532,7 +537,7 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
                       stackedAfterId: '',
                     })
                   }
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                  className={`${btnSecondary} min-h-[36px] text-xs`}
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Add to My Habits
@@ -541,7 +546,7 @@ export const AnalyticsAiView: React.FC<AnalyticsAiViewProps> = ({
             ))}
           </div>
         )}
-      </section>
+      </Surface>
     </div>
   );
 };

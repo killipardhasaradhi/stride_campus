@@ -7,22 +7,22 @@ interface BrandLogoProps {
 
 /**
  * StrideCampus Brand Emblem:
- * Features the leaping scholar in a graduation cap ascending rising orange,
- * teal, and cobalt bars integrated with the stylized "S" stride ribbon.
+ * Displays the StrideCampus emblem inside a clean neutral badge container
+ * tuned for both dark and light application shells.
  */
 export const BrandLogo: React.FC<BrandLogoProps> = ({ size = 'sm', className = '' }) => {
   const boxSize =
     size === 'lg'
-      ? 'w-20 h-20 rounded-2xl p-2 shadow-md'
+      ? 'w-16 h-16 rounded-2xl p-1.5'
       : size === 'md'
-      ? 'w-11 h-11 rounded-[13px] p-1 shadow-sm'
+      ? 'w-10 h-10 rounded-xl p-1'
       : size === 'xs'
-      ? 'w-7 h-7 rounded-[8px] p-0.5'
-      : 'w-9 h-9 rounded-[11px] p-1 shadow-xs';
+      ? 'w-7 h-7 rounded-lg p-0.5'
+      : 'w-8 h-8 rounded-lg p-1';
 
   return (
     <span
-      className={`relative inline-flex items-center justify-center shrink-0 overflow-hidden bg-white ring-1 ring-zinc-200/90 dark:ring-white/15 ${boxSize} ${className}`}
+      className={`relative inline-flex items-center justify-center shrink-0 overflow-hidden bg-white dark:bg-zinc-100 ring-1 ring-zinc-200 dark:ring-white/15 ${boxSize} ${className}`}
       aria-hidden="true"
     >
       <img
@@ -51,8 +51,8 @@ export const BrandLockup: React.FC<BrandLockupProps> = ({
       <BrandLogo size={size} />
       <div className="min-w-0">
         <p
-          className={`font-display font-bold tracking-tight text-zinc-950 dark:text-white leading-tight truncate ${
-            size === 'md' ? 'text-[17px]' : 'text-[16px]'
+          className={`font-display font-semibold tracking-tight text-zinc-950 dark:text-zinc-50 leading-tight truncate ${
+            size === 'md' ? 'text-[16px]' : 'text-[15px]'
           }`}
         >
           StrideCampus

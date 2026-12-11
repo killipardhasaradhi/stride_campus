@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Download, Smartphone, X } from 'lucide-react';
+import { Download, Smartphone } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { ModalShell, btnPrimary, btnSecondary } from './ui/Primitives';
 
 interface PWAInstallButtonProps {
   compact?: boolean;
@@ -39,8 +40,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         onClick={() => void handleClick()}
         className={
           compact
-            ? 'inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0'
-            : 'inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 shadow-xs transition-colors whitespace-nowrap shrink-0'
+            ? `${btnSecondary} min-h-[36px] text-xs px-3`
+            : `${btnPrimary} text-xs`
         }
       >
         {isIOS ? <Smartphone className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
@@ -48,33 +49,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       </button>
 
       {showGuide && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="pwa-install-guide-title"
+        <ModalShell
+          title="Install & Pin Home Widget"
+          subtitle="Android, iOS & Desktop PWA shortcut"
+          onClose={() => setShowGuide(false)}
+          maxWidth="max-w-sm"
         >
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-5 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
-              <div className="flex items-center gap-2">
-                <Smartphone className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                <h3
-                  id="pwa-install-guide-title"
-                  className="text-sm font-bold text-zinc-950 dark:text-white"
-                >
-                  Install &amp; Pin Home Widget
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowGuide(false)}
-                className="p-1.5 rounded-lg text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                aria-label="Close install guide"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+          <div className="space-y-4">
             <div className="space-y-3 text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
               {isIOS ? (
                 <div className="space-y-2">
@@ -104,7 +85,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   </p>
                 </div>
               )}
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 pt-1 border-t border-zinc-100 dark:border-zinc-800">
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 pt-2 border-t border-zinc-200/80 dark:border-white/[0.08]">
                 Any challenge invite link you opened is automatically saved and drops you right into
                 that challenge room after signing in.
               </p>
@@ -113,12 +94,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <button
               type="button"
               onClick={() => setShowGuide(false)}
-              className="w-full py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 text-xs font-semibold hover:opacity-90 transition-opacity"
+              className={`${btnPrimary} w-full`}
             >
               Got It
             </button>
           </div>
-        </div>
+        </ModalShell>
       )}
     </>
   );

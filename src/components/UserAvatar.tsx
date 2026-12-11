@@ -34,7 +34,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     AVATAR_FRAMES.find((f) => f.id === avatarFrame) || AVATAR_FRAMES[0];
 
   const src =
-    photoDataUrl && photoDataUrl.startsWith('data:image/')
+    photoDataUrl && /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(photoDataUrl)
       ? photoDataUrl
       : avatarObj.imagePath;
 

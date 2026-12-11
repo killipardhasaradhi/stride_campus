@@ -495,6 +495,17 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["challengeId", "challengeTitle", "senderId", "senderName", "recipientId", "dateKey", "acknowledged", "createdAt"]
+    },
+    "ChallengeCode": {
+      "title": "ChallengeCode",
+      "description": "Direct invite-code lookup record pointing to a private challenge without listing private challenges",
+      "type": "object",
+      "properties": {
+        "challengeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["challengeId", "creatorId", "createdAt"]
     }
   },
   "firestore": {
@@ -507,6 +518,7 @@
     "/checkins/{checkinId}": { "schema": { "$ref": "#/entities/CheckIn" }, "description": "Idempotent daily habit check-ins" },
     "/xpLedger/{ledgerId}": { "schema": { "$ref": "#/entities/XpLedger" }, "description": "Idempotent XP and coin award ledger" },
     "/challenges/{challengeId}": { "schema": { "$ref": "#/entities/Challenge" }, "description": "Platform, student, and college challenges" },
+    "/challengeCodes/{code}": { "schema": { "$ref": "#/entities/ChallengeCode" }, "description": "Direct private challenge invite code mapping" },
     "/challengeParticipants/{partId}": { "schema": { "$ref": "#/entities/ChallengeParticipant" }, "description": "Challenge membership & progress" },
     "/challengeInvites/{inviteId}": { "schema": { "$ref": "#/entities/ChallengeInvite" }, "description": "Challenge invites between students" },
     "/challengeNudges/{nudgeId}": { "schema": { "$ref": "#/entities/ChallengeNudge" }, "description": "Social nudges inside challenge rooms" },

@@ -2,13 +2,11 @@ import React, { useState } from 'react';
 import {
   Building2,
   CalendarCheck,
-  CheckCircle2,
   Flag,
   Megaphone,
   ShieldCheck,
   Trophy,
   Users,
-  X,
 } from 'lucide-react';
 import {
   ChallengeItem,
@@ -23,6 +21,22 @@ import {
   UserProfile,
 } from '../types/platform';
 import { UserAvatar } from './UserAvatar';
+import {
+  EmptyState,
+  ModalShell,
+  SectionHeader,
+  SegmentedTabs,
+  StatusText,
+  Surface,
+  btnDanger,
+  btnGhost,
+  btnPrimary,
+  btnSecondary,
+  inputClass,
+  selectClass,
+  subSurfaceClass,
+  textareaClass,
+} from './ui/Primitives';
 
 interface CampusLeaguesViewProps {
   profile: UserProfile;
@@ -203,34 +217,23 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl overflow-x-auto no-scrollbar max-w-full">
-          {(
-            [
-              { id: 'colleges', label: 'Colleges' },
-              { id: 'competitions', label: 'Leagues' },
-              { id: 'leaderboards', label: 'Leaderboards' },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                tab === t.id
-                  ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+      {/* Top Switcher & Active Campus */}
+      <Surface className="p-4 flex flex-wrap items-center justify-between gap-3">
+        <SegmentedTabs<'colleges' | 'competitions' | 'leaderboards'>
+          ariaLabel="Campus and League sections"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { id: 'colleges', label: 'Colleges' },
+            { id: 'competitions', label: 'Leagues' },
+            { id: 'leaderboards', label: 'Leaderboards' },
+          ]}
+        />
 
         {currentCollege && (
           <div className="flex items-center gap-3">
             <p className="text-xs text-zinc-500 dark:text-zinc-400 inline-flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <Building2 className="w-3.5 h-3.5 text-blue-500" />
               Active campus:{' '}
               <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
                 {currentCollege.name}
@@ -240,7 +243,7 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setReportCollegeOpen((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-red-600"
+                className={`${btnGhost} text-xs px-2`}
                 title="Report community issue"
               >
                 <Flag className="w-3.5 h-3.5" />
@@ -249,16 +252,16 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
             )}
           </div>
         )}
-      </div>
+      </Surface>
 
       {reportCollegeOpen && currentCollege && onReportTarget && (
-        <div className="bg-white dark:bg-zinc-900 border border-red-200 dark:border-red-900/60 rounded-xl p-4 flex flex-wrap gap-2 items-center">
+        <Surface className="p-4 flex flex-wrap gap-2 items-center border-rose-500/30">
           <input
             type="text"
             value={reportCollegeReason}
             onChange={(e) => setReportCollegeReason(e.target.value)}
             placeholder={`Report an issue in ${currentCollege.name}...`}
-            className="flex-1 min-w-[200px] px-3 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800"
+            className={`${inputClass} flex-1 min-w-[200px]`}
           />
           <button
             type="button"
@@ -268,42 +271,41 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
               setReportCollegeReason('');
               setReportCollegeOpen(false);
             }}
-            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700"
+            className={btnDanger}
           >
             Submit Community Report
           </button>
-        </div>
+        </Surface>
       )}
 
       {/* Colleges & Communities */}
       {tab === 'colleges' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className="lg:col-span-6 space-y-5">
-            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
-                <div>
-                  <h2 className="text-base font-bold text-zinc-950 dark:text-white">
-                    Verified College Communities
-                  </h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Join your campus to unlock leagues, events, and peer directory
-                  </p>
-                </div>
-                <Building2 className="w-4 h-4 text-zinc-400 shrink-0" />
-              </div>
+            <Surface className="p-5 space-y-4">
+              <SectionHeader
+                title="Verified College Communities"
+                description="Join your campus to unlock leagues, events, and peer directory."
+                right={<Building2 className="w-4 h-4 text-zinc-400" />}
+              />
 
               {colleges.length === 0 ? (
-                <p className="text-xs text-zinc-500 py-3">
-                  No verified colleges yet. Request your college below to get started.
-                </p>
+                <EmptyState
+                  icon={Building2}
+                  title="No verified colleges yet"
+                  description="Submit your college below to request campus verification."
+                />
               ) : (
-                <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                <div className="divide-y divide-zinc-200/80 dark:divide-white/[0.07]">
                   {colleges.map((col) => {
                     const isMember = profile.collegeId === col.id;
                     return (
-                      <div key={col.id} className="py-3.5 flex items-center justify-between gap-3">
+                      <div
+                        key={col.id}
+                        className="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
+                      >
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-zinc-950 dark:text-white truncate">
+                          <p className="text-sm font-medium text-zinc-950 dark:text-white truncate">
                             {col.name}
                           </p>
                           <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
@@ -321,16 +323,15 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                           </p>
                         </div>
                         {isMember ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          <StatusText tone="emerald" className="shrink-0">
                             Joined
-                          </span>
+                          </StatusText>
                         ) : (
                           <button
                             type="button"
                             disabled={!col.verified}
                             onClick={() => onJoinCollege(col)}
-                            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 whitespace-nowrap shrink-0 transition-colors"
+                            className={`${btnSecondary} min-h-[36px] text-xs px-3 shrink-0`}
                           >
                             Join
                           </button>
@@ -340,33 +341,33 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                   })}
                 </div>
               )}
-            </div>
+            </Surface>
 
-            {/* Campus Member Directory (COM-06) */}
+            {/* Campus Member Directory */}
             {currentCollege && (
-              <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
-                <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-zinc-950 dark:text-white inline-flex items-center gap-1.5">
-                      <Users className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                      Campus Peer Directory
-                    </h3>
-                    <p className="text-xs text-zinc-500 mt-0.5">
-                      Public student members at {currentCollege.name}
-                    </p>
-                  </div>
-                  <span className="text-xs text-zinc-400 tabular-nums">
-                    {campusDirectory.length} visible
-                  </span>
-                </div>
+              <Surface className="p-5 space-y-3">
+                <SectionHeader
+                  title="Campus Peer Directory"
+                  description={`Public student members at ${currentCollege.name}`}
+                  right={
+                    <span className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                      {campusDirectory.length} visible
+                    </span>
+                  }
+                />
                 {campusDirectory.length === 0 ? (
-                  <p className="text-xs text-zinc-500 py-2">
-                    No public members listed for this campus yet.
-                  </p>
+                  <EmptyState
+                    icon={Users}
+                    title="No public members yet"
+                    description="Students who make their profile public will appear here."
+                  />
                 ) : (
-                  <div className="divide-y divide-zinc-100 dark:divide-zinc-800 max-h-56 overflow-y-auto">
+                  <div className="divide-y divide-zinc-200/80 dark:divide-white/[0.07] max-h-56 overflow-y-auto">
                     {campusDirectory.map((member) => (
-                      <div key={member.uid} className="py-2.5 flex items-center justify-between gap-3">
+                      <div
+                        key={member.uid}
+                        className="py-2.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
+                      >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <UserAvatar
                             displayName={member.displayName}
@@ -376,119 +377,102 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                             size="xs"
                           />
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-zinc-950 dark:text-white truncate">
+                            <p className="text-xs font-medium text-zinc-950 dark:text-white truncate">
                               {member.displayName}
                             </p>
-                            <p className="text-[11px] text-zinc-500 truncate">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                               @{member.username}
                               {member.department ? ` · ${member.department}` : ''}
                               {member.hostel ? ` · ${member.hostel}` : ''}
                             </p>
                           </div>
                         </div>
-                        <span className="font-mono text-xs text-zinc-600 dark:text-zinc-300 shrink-0">
+                        <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400 tabular-nums shrink-0">
                           Lv {member.level}
                         </span>
                       </div>
                     ))}
                   </div>
                 )}
-              </div>
+              </Surface>
             )}
 
-            {/* Submit New College for Verification */}
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!newCollegeName.trim()) return;
-                await onRegisterCollege(
-                  newCollegeName.trim(),
-                  newCollegeCity.trim(),
-                  newCollegeDomain.trim()
-                );
-                setNewCollegeName('');
-                setNewCollegeCity('');
-                setNewCollegeDomain('');
-              }}
-              className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3"
-            >
-              <div>
-                <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
-                  Submit College for Verification
-                </h3>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Campus domains are reviewed before activation.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                <input
-                  type="text"
-                  required
-                  value={newCollegeName}
-                  onChange={(e) => setNewCollegeName(e.target.value)}
-                  placeholder="College name"
-                  className="px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={newCollegeCity}
-                  onChange={(e) => setNewCollegeCity(e.target.value)}
-                  placeholder="City"
-                  className="px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={newCollegeDomain}
-                  onChange={(e) => setNewCollegeDomain(e.target.value)}
-                  placeholder="Official domain (.edu)"
-                  className="px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-                />
-              </div>
-              <button
-                type="submit"
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors"
+            {/* Submit New College */}
+            <Surface className="p-5">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!newCollegeName.trim()) return;
+                  await onRegisterCollege(
+                    newCollegeName.trim(),
+                    newCollegeCity.trim(),
+                    newCollegeDomain.trim()
+                  );
+                  setNewCollegeName('');
+                  setNewCollegeCity('');
+                  setNewCollegeDomain('');
+                }}
+                className="space-y-3.5"
               >
-                Request Verification
-              </button>
-            </form>
+                <SectionHeader
+                  title="Submit College for Verification"
+                  description="Campus domains are reviewed by admins before activation."
+                />
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    value={newCollegeName}
+                    onChange={(e) => setNewCollegeName(e.target.value)}
+                    placeholder="College name"
+                    className={inputClass}
+                  />
+                  <input
+                    type="text"
+                    value={newCollegeCity}
+                    onChange={(e) => setNewCollegeCity(e.target.value)}
+                    placeholder="City"
+                    className={inputClass}
+                  />
+                  <input
+                    type="text"
+                    value={newCollegeDomain}
+                    onChange={(e) => setNewCollegeDomain(e.target.value)}
+                    placeholder="Official domain (.edu)"
+                    className={inputClass}
+                  />
+                </div>
+                <button type="submit" className={btnSecondary}>
+                  Request Verification
+                </button>
+              </form>
+            </Surface>
           </div>
 
           {/* Right Column: Announcements, Events & Organiser Access */}
           <div className="lg:col-span-6 space-y-5">
-            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-              <div className="flex items-start justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
-                <div>
-                  <h3 className="text-base font-bold text-zinc-950 dark:text-white">
-                    {currentCollege ? currentCollege.name : 'Campus Announcements & Events'}
-                  </h3>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    {profile.department ? `Dept: ${profile.department}` : 'Department'} ·{' '}
-                    {profile.hostel ? `Hostel: ${profile.hostel}` : 'Hostel'} ·{' '}
-                    {profile.batch ? `Batch: ${profile.batch}` : 'Batch'}
-                  </p>
-                </div>
-                <Megaphone className="w-4 h-4 text-zinc-400 shrink-0" />
-              </div>
+            <Surface className="p-5 space-y-4">
+              <SectionHeader
+                title={currentCollege ? currentCollege.name : 'Campus Announcements & Events'}
+                description={`${profile.department ? `Dept: ${profile.department}` : 'Department'} · ${
+                  profile.hostel ? `Hostel: ${profile.hostel}` : 'Hostel'
+                } · ${profile.batch ? `Batch: ${profile.batch}` : 'Batch'}`}
+                right={<Megaphone className="w-4 h-4 text-zinc-400" />}
+              />
 
-              {/* Sub-community & Event filter tabs */}
-              <div className="flex flex-wrap gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
-                {['All', 'All Campus', 'Department', 'Hostel', 'Class & Batch', 'Events'].map(
-                  (sub) => (
-                    <button
-                      key={sub}
-                      type="button"
-                      onClick={() => setAnnSubFilter(sub)}
-                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
-                        annSubFilter === sub
-                          ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                          : 'text-zinc-600 dark:text-zinc-400'
-                      }`}
-                    >
-                      {sub}
-                    </button>
-                  )
-                )}
-              </div>
+              <SegmentedTabs<string>
+                ariaLabel="Announcement feed filter"
+                value={annSubFilter}
+                onChange={setAnnSubFilter}
+                items={[
+                  { id: 'All', label: 'All' },
+                  { id: 'All Campus', label: 'All Campus' },
+                  { id: 'Department', label: 'Department' },
+                  { id: 'Hostel', label: 'Hostel' },
+                  { id: 'Class & Batch', label: 'Class & Batch' },
+                  { id: 'Events', label: 'Events' },
+                ]}
+              />
 
               {isApprovedOrg && currentCollege && (
                 <form
@@ -508,24 +492,24 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                     setAnnIsEvent(false);
                     setAnnEventDate('');
                   }}
-                  className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700 space-y-2.5"
+                  className={`p-4 space-y-3 ${subSurfaceClass}`}
                 >
                   <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
                     Post Official Announcement or Campus Event
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <input
                       type="text"
                       required
                       value={annTitle}
                       onChange={(e) => setAnnTitle(e.target.value)}
                       placeholder="Announcement or event title"
-                      className="px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white"
+                      className={inputClass}
                     />
                     <select
                       value={annSub}
                       onChange={(e) => setAnnSub(e.target.value)}
-                      className="px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white"
+                      className={`${selectClass} w-full`}
                     >
                       <option value="All Campus">All Campus</option>
                       <option value="Department">Department</option>
@@ -547,7 +531,7 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                         type="date"
                         value={annEventDate}
                         onChange={(e) => setAnnEventDate(e.target.value)}
-                        className="px-2 py-1 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                        className={`${inputClass} w-auto h-9 text-xs`}
                       />
                     )}
                   </div>
@@ -557,34 +541,35 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                     value={annBody}
                     onChange={(e) => setAnnBody(e.target.value)}
                     placeholder="Official update for verified college members..."
-                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white"
+                    className={textareaClass}
                   />
-                  <button
-                    type="submit"
-                    className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
-                  >
+                  <button type="submit" className={btnPrimary}>
                     Publish Announcement
                   </button>
                 </form>
               )}
 
               {filteredAnnouncements.length === 0 ? (
-                <p className="text-xs text-zinc-500 py-3">
-                  {currentCollege
-                    ? 'No updates in this campus sub-community yet.'
-                    : 'Join a verified college community to view announcements.'}
-                </p>
+                <EmptyState
+                  icon={Megaphone}
+                  title="No announcements yet"
+                  description={
+                    currentCollege
+                      ? 'No updates posted in this sub-community yet.'
+                      : 'Join a verified college community to view announcements.'
+                  }
+                />
               ) : (
-                <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                <div className="divide-y divide-zinc-200/80 dark:divide-white/[0.07]">
                   {filteredAnnouncements.map((a) => {
                     const isGoing = (a.rsvpUserIds || []).includes(profile.uid);
                     const rsvpCount = (a.rsvpUserIds || []).length;
                     return (
-                      <div key={a.id} className="py-3.5 space-y-1.5">
+                      <div key={a.id} className="py-3.5 first:pt-1 last:pb-1 space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                              <span className="font-semibold text-blue-600 dark:text-blue-400">
+                              <span className="font-medium text-blue-500">
                                 {a.subCommunity || 'Campus'}
                               </span>{' '}
                               · Posted by {a.authorName}
@@ -598,10 +583,10 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onRsvpAnnouncement(currentCollege.id, a)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg border shrink-0 ${
+                              className={`inline-flex items-center gap-1 min-h-[34px] px-2.5 text-xs font-medium rounded-lg border shrink-0 transition-colors ${
                                 isGoing
-                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                                  : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                                  : 'border-zinc-200 dark:border-white/[0.11] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-white/[0.06]'
                               }`}
                             >
                               <CalendarCheck className="w-3.5 h-3.5" />
@@ -617,17 +602,16 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                   })}
                 </div>
               )}
-            </div>
+            </Surface>
 
             {/* Organiser Application */}
             {currentCollege && (
-              <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
-                    Campus Organiser Access
-                  </h3>
-                  <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                </div>
+              <Surface className="p-5 space-y-3.5">
+                <SectionHeader
+                  title="Campus Organiser Access"
+                  description={`Run official hostel and department challenges for ${currentCollege.name}.`}
+                  right={<ShieldCheck className="w-4 h-4 text-blue-500" />}
+                />
                 {organiserRequest ? (
                   <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
                     Application status for {organiserRequest.collegeName || currentCollege.name}:{' '}
@@ -643,19 +627,15 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                       await onApplyOrganiser(currentCollege, orgDept, orgReason);
                       setOrgReason('');
                     }}
-                    className="space-y-2.5"
+                    className="space-y-3"
                   >
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                      Apply to become a verified organiser for {currentCollege.name} to run official
-                      hostel and department challenges.
-                    </p>
                     <input
                       type="text"
                       required
                       value={orgDept}
                       onChange={(e) => setOrgDept(e.target.value)}
                       placeholder="Department or student council role"
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+                      className={inputClass}
                     />
                     <input
                       type="text"
@@ -663,17 +643,14 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                       value={orgReason}
                       onChange={(e) => setOrgReason(e.target.value)}
                       placeholder="Why are you requesting organiser access?"
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+                      className={inputClass}
                     />
-                    <button
-                      type="submit"
-                      className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
-                    >
+                    <button type="submit" className={btnPrimary}>
                       Submit Organiser Application
                     </button>
                   </form>
                 )}
-              </div>
+              </Surface>
             )}
           </div>
         </div>
@@ -683,156 +660,134 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
       {tab === 'competitions' && (
         <div className="space-y-5">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!compTitle.trim()) return;
-                await onCreateCompetition({
-                  title: compTitle.trim(),
-                  scope: compScope,
-                  rules: compRules.trim(),
-                  collegeId: currentCollege?.id,
-                  season: compSeason.trim() || undefined,
-                });
-                setCompTitle('');
-              }}
-              className="lg:col-span-5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4"
-            >
-              <div>
-                <h3 className="text-base font-bold text-zinc-950 dark:text-white">
-                  Start Competition or League
-                </h3>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Official campus leagues unlock for verified college organisers.
-                </p>
-              </div>
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                    Competition Title
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={compTitle}
-                    onChange={(e) => setCompTitle(e.target.value)}
-                    placeholder="e.g., Hostel Reading Cup"
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Surface className="lg:col-span-5 p-5">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!compTitle.trim()) return;
+                  await onCreateCompetition({
+                    title: compTitle.trim(),
+                    scope: compScope,
+                    rules: compRules.trim(),
+                    collegeId: currentCollege?.id,
+                    season: compSeason.trim() || undefined,
+                  });
+                  setCompTitle('');
+                }}
+                className="space-y-4"
+              >
+                <SectionHeader
+                  title="Start Competition or League"
+                  description="Official campus leagues unlock for verified college organisers."
+                />
+                <div className="space-y-3">
                   <div>
-                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                      League Scope
-                    </label>
-                    <select
-                      value={compScope}
-                      onChange={(e) => setCompScope(e.target.value as CompetitionScope)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-                    >
-                      <option value="individual">Individual</option>
-                      <option value="friends">Friends</option>
-                      <option value="group">Group</option>
-                      {(isApprovedOrg || isAdmin) && (
-                        <>
-                          <option value="hostel">Hostel (Official)</option>
-                          <option value="department">Department (Official)</option>
-                          <option value="college">College (Official)</option>
-                          <option value="inter_college">Inter-college</option>
-                        </>
-                      )}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                      Season / Cup
+                    <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                      Competition Title
                     </label>
                     <input
                       type="text"
-                      value={compSeason}
-                      onChange={(e) => setCompSeason(e.target.value)}
-                      placeholder="Spring Cup 2026"
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+                      required
+                      value={compTitle}
+                      onChange={(e) => setCompTitle(e.target.value)}
+                      placeholder="e.g., Hostel Reading Cup"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                        League Scope
+                      </label>
+                      <select
+                        value={compScope}
+                        onChange={(e) => setCompScope(e.target.value as CompetitionScope)}
+                        className={`${selectClass} w-full`}
+                      >
+                        <option value="individual">Individual</option>
+                        <option value="friends">Friends</option>
+                        <option value="group">Group</option>
+                        {(isApprovedOrg || isAdmin) && (
+                          <>
+                            <option value="hostel">Hostel (Official)</option>
+                            <option value="department">Department (Official)</option>
+                            <option value="college">College (Official)</option>
+                            <option value="inter_college">Inter-college</option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                        Season / Cup
+                      </label>
+                      <input
+                        type="text"
+                        value={compSeason}
+                        onChange={(e) => setCompSeason(e.target.value)}
+                        placeholder="Spring Cup 2026"
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                      Scoring Rules
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={compRules}
+                      onChange={(e) => setCompRules(e.target.value)}
+                      className={textareaClass}
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                    Scoring Rules
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={compRules}
-                    onChange={(e) => setCompRules(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
-                  />
-                </div>
-              </div>
-              <button
-                type="submit"
-                className="w-full py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
-              >
-                Create Competition
-              </button>
-            </form>
+                <button type="submit" className={`${btnPrimary} w-full`}>
+                  Create Competition
+                </button>
+              </form>
+            </Surface>
 
-            <div className="lg:col-span-7 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => setCompFilter('active')}
-                    className={`px-3 py-1 text-xs font-semibold rounded-md ${
-                      compFilter === 'active'
-                        ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                        : 'text-zinc-500'
-                    }`}
-                  >
-                    Open &amp; Active
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCompFilter('history')}
-                    className={`px-3 py-1 text-xs font-semibold rounded-md ${
-                      compFilter === 'history'
-                        ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                        : 'text-zinc-500'
-                    }`}
-                  >
-                    Completed History
-                  </button>
-                </div>
-              </div>
+            <div className="lg:col-span-7 space-y-3.5">
+              <SegmentedTabs<'active' | 'history'>
+                ariaLabel="Competition status filter"
+                value={compFilter}
+                onChange={setCompFilter}
+                items={[
+                  { id: 'active', label: 'Open & Active' },
+                  { id: 'history', label: 'Completed History' },
+                ]}
+              />
 
               {filteredCompetitions.length === 0 ? (
-                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-10 text-center space-y-2">
-                  <Trophy className="w-8 h-8 text-zinc-300 dark:text-zinc-600 mx-auto" />
-                  <p className="text-xs text-zinc-500">
-                    {compFilter === 'history'
-                      ? 'No completed competitions in archive yet.'
-                      : 'No active competitions yet. Create one to start competing.'}
-                  </p>
-                </div>
+                <Surface>
+                  <EmptyState
+                    icon={Trophy}
+                    title={
+                      compFilter === 'history'
+                        ? 'No completed competitions yet'
+                        : 'No active competitions'
+                    }
+                    description="Create a competition on the left to start tracking campus standings."
+                  />
+                </Surface>
               ) : (
                 filteredCompetitions.map((comp) => (
-                  <div
-                    key={comp.id}
-                    className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
-                  >
+                  <Surface key={comp.id} className="p-5 space-y-3">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1 min-w-0">
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 capitalize">
                           {comp.scope.replace('_', ' ')}
                           {comp.season ? ` · ${comp.season}` : ''} ·{' '}
-                          <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">
                             {comp.status}
                           </span>
                           {comp.winnerName ? ` · Winner: ${comp.winnerName}` : ''}
                         </p>
-                        <h4 className="text-sm font-bold text-zinc-950 dark:text-white">
+                        <h4 className="text-[15px] font-semibold text-zinc-950 dark:text-white">
                           {comp.title}
                         </h4>
-                        <p className="text-xs text-zinc-600 dark:text-zinc-300">{comp.rules}</p>
+                        <p className="text-xs text-zinc-600 dark:text-zinc-400">{comp.rules}</p>
                       </div>
                       <button
                         type="button"
@@ -843,14 +798,14 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                             await onLoadCompetitionEntries(comp.id);
                           }
                         }}
-                        className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0"
+                        className={`${btnSecondary} min-h-[36px] text-xs px-3`}
                       >
                         Standings
                       </button>
                     </div>
 
                     {comp.status !== 'completed' && (
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                      <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-200/80 dark:border-white/[0.07]">
                         <input
                           type="text"
                           value={
@@ -863,80 +818,52 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                             setJoinTeamNames((p) => ({ ...p, [comp.id]: e.target.value }))
                           }
                           placeholder="Team / Hostel / Dept name"
-                          className="flex-1 min-w-[160px] px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-950 dark:text-white"
+                          className={`${inputClass} flex-1 min-w-[160px] h-9 text-xs`}
                         />
                         <button
                           type="button"
                           onClick={() =>
                             onJoinCompetition(
                               comp,
-                              (joinTeamNames[comp.id] ?? profile.hostel ?? profile.department ?? 'Individual').trim()
+                              (
+                                joinTeamNames[comp.id] ??
+                                profile.hostel ??
+                                profile.department ??
+                                'Individual'
+                              ).trim()
                             )
                           }
-                          className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 whitespace-nowrap shrink-0 transition-colors"
+                          className={`${btnPrimary} min-h-[36px] text-xs px-3.5`}
                         >
                           Enter / Sync Score
                         </button>
                       </div>
                     )}
-                  </div>
+                  </Surface>
                 ))
               )}
             </div>
           </div>
 
-          {/* Standings Drawer / Modal */}
+          {/* Standings Modal */}
           {standingsComp && (
-            <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-4"
-              role="dialog"
-              aria-modal="true"
+            <ModalShell
+              title={`${standingsComp.title} Standings`}
+              subtitle={`${standingsComp.scope.replace('_', ' ')} · Status: ${standingsComp.status}`}
+              onClose={() => setStandingsComp(null)}
             >
-              <div className="max-w-lg w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-                <div className="flex items-start justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
-                  <div>
-                    <h3 className="text-base font-bold text-zinc-950 dark:text-white">
-                      {standingsComp.title} Standings
-                    </h3>
-                    <p className="text-xs text-zinc-500 mt-0.5 capitalize">
-                      {standingsComp.scope.replace('_', ' ')} · Status: {standingsComp.status}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setStandingsComp(null)}
-                    className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
+              <div className="space-y-4">
+                <SegmentedTabs<'individual' | 'team'>
+                  ariaLabel="Standings mode"
+                  value={standingsMode}
+                  onChange={setStandingsMode}
+                  items={[
+                    { id: 'individual', label: 'Individual', count: sortedIndividualEntries.length },
+                    { id: 'team', label: 'Team / Group', count: teamStandings.length },
+                  ]}
+                />
 
-                <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg w-fit">
-                  <button
-                    type="button"
-                    onClick={() => setStandingsMode('individual')}
-                    className={`px-3 py-1 text-xs font-semibold rounded-md ${
-                      standingsMode === 'individual'
-                        ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                        : 'text-zinc-500'
-                    }`}
-                  >
-                    Individual ({sortedIndividualEntries.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStandingsMode('team')}
-                    className={`px-3 py-1 text-xs font-semibold rounded-md ${
-                      standingsMode === 'team'
-                        ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                        : 'text-zinc-500'
-                    }`}
-                  >
-                    Team / Group ({teamStandings.length})
-                  </button>
-                </div>
-
-                <div className="divide-y divide-zinc-100 dark:divide-zinc-800 max-h-64 overflow-y-auto text-xs">
+                <div className="divide-y divide-zinc-200/80 dark:divide-white/[0.07] max-h-64 overflow-y-auto text-xs">
                   {standingsMode === 'individual' ? (
                     sortedIndividualEntries.length === 0 ? (
                       <p className="py-6 text-center text-zinc-500">
@@ -946,13 +873,17 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                       sortedIndividualEntries.map((e, idx) => (
                         <div key={e.id} className="py-2.5 flex items-center justify-between">
                           <span>
-                            <strong className="font-mono text-zinc-400 mr-2">#{idx + 1}</strong>
-                            <strong className="text-zinc-950 dark:text-white">{e.participantName}</strong>
+                            <strong className="font-mono text-zinc-400 mr-2 tabular-nums">
+                              #{idx + 1}
+                            </strong>
+                            <strong className="text-zinc-950 dark:text-white">
+                              {e.participantName}
+                            </strong>
                             {e.teamName && (
                               <span className="text-zinc-500 ml-1.5">({e.teamName})</span>
                             )}
                           </span>
-                          <span className="font-mono font-semibold text-zinc-950 dark:text-white">
+                          <span className="font-mono font-semibold text-zinc-950 dark:text-white tabular-nums">
                             {e.score.toLocaleString()} XP
                           </span>
                         </div>
@@ -964,13 +895,15 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                     teamStandings.map((t, idx) => (
                       <div key={t.teamName} className="py-2.5 flex items-center justify-between">
                         <span>
-                          <strong className="font-mono text-zinc-400 mr-2">#{idx + 1}</strong>
+                          <strong className="font-mono text-zinc-400 mr-2 tabular-nums">
+                            #{idx + 1}
+                          </strong>
                           <strong className="text-zinc-950 dark:text-white">{t.teamName}</strong>
                           <span className="text-zinc-500 ml-1.5">
                             ({t.members} member{t.members === 1 ? '' : 's'})
                           </span>
                         </span>
-                        <span className="font-mono font-semibold text-zinc-950 dark:text-white">
+                        <span className="font-mono font-semibold text-zinc-950 dark:text-white tabular-nums">
                           {t.totalScore.toLocaleString()} XP
                         </span>
                       </div>
@@ -981,7 +914,7 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                 {(standingsComp.creatorId === profile.uid || isAdmin) &&
                   standingsComp.status !== 'completed' &&
                   onUpdateCompetition && (
-                    <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2.5">
+                    <div className="pt-3 border-t border-zinc-200/80 dark:border-white/[0.07] space-y-2.5">
                       <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                         Organiser / Creator Controls
                       </p>
@@ -993,7 +926,7 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                               await onUpdateCompetition(standingsComp, { status: 'active' });
                               setStandingsComp({ ...standingsComp, status: 'active' });
                             }}
-                            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                            className={`${btnSecondary} min-h-[36px] text-xs px-3`}
                           >
                             Start Live Phase
                           </button>
@@ -1003,7 +936,7 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                           value={winnerInput}
                           onChange={(e) => setWinnerInput(e.target.value)}
                           placeholder="Winner name or team..."
-                          className="flex-1 min-w-[140px] px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800"
+                          className={`${inputClass} flex-1 min-w-[140px] h-9 text-xs`}
                         />
                         <button
                           type="button"
@@ -1018,7 +951,7 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                             });
                             setStandingsComp(null);
                           }}
-                          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                          className="inline-flex items-center justify-center min-h-[36px] px-3 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
                         >
                           Finalize &amp; Declare Winner
                         </button>
@@ -1026,75 +959,51 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                     </div>
                   )}
               </div>
-            </div>
+            </ModalShell>
           )}
         </div>
       )}
 
       {/* Leaderboards */}
       {tab === 'leaderboards' && (
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-100 dark:border-zinc-800 pb-3.5">
-            <div>
-              <h2 className="text-base font-bold text-zinc-950 dark:text-white inline-flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-500" />
-                Standings
-              </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Ranked by verified XP earned (up to 300 XP/day) for opted-in students.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
-                {(
-                  [
-                    { id: 'all_time', label: 'All-time' },
-                    { id: 'weekly', label: 'Weekly' },
-                    { id: 'monthly', label: 'Monthly' },
-                  ] as const
-                ).map((tf) => (
-                  <button
-                    key={tf.id}
-                    type="button"
-                    onClick={() => setLbTimeframe(tf.id)}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded-md ${
-                      lbTimeframe === tf.id
-                        ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                        : 'text-zinc-500'
-                    }`}
-                  >
-                    {tf.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
+        <Surface className="p-5 space-y-5">
+          <SectionHeader
+            title="Standings"
+            description="Ranked by verified XP earned (up to 300 XP/day) for opted-in students."
+            right={
+              <SegmentedTabs<LeaderboardTimeframe>
+                ariaLabel="Leaderboard timeframe"
+                value={lbTimeframe}
+                onChange={setLbTimeframe}
+                items={[
+                  { id: 'all_time', label: 'All-time' },
+                  { id: 'weekly', label: 'Weekly' },
+                  { id: 'monthly', label: 'Monthly' },
+                ]}
+              />
+            }
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
-              {(['global', 'friends', 'group', 'college', 'department', 'hostel'] as const).map(
-                (s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setLbScope(s)}
-                    className={`px-3 py-1 text-xs font-semibold rounded-md capitalize transition-colors ${
-                      lbScope === s
-                        ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                        : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200'
-                    }`}
-                  >
-                    {s}
-                  </button>
-                )
-              )}
-            </div>
+            <SegmentedTabs<LeaderboardScope>
+              ariaLabel="Leaderboard scope"
+              value={lbScope}
+              onChange={setLbScope}
+              items={[
+                { id: 'global', label: 'Global' },
+                { id: 'friends', label: 'Friends' },
+                { id: 'group', label: 'Group' },
+                { id: 'college', label: 'College' },
+                { id: 'department', label: 'Department' },
+                { id: 'hostel', label: 'Hostel' },
+              ]}
+            />
 
             {lbScope === 'group' && groups.length > 0 && (
               <select
                 value={selectedGroupId}
                 onChange={(e) => setSelectedGroupId(e.target.value)}
-                className="px-3 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800"
+                className={`${selectClass} h-9 text-xs`}
               >
                 {groups.map((g) => (
                   <option key={g.id} value={g.id}>
@@ -1106,14 +1015,14 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
           </div>
 
           {profile.showOnLeaderboard && myRankIndex >= 0 && (
-            <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className={`p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs ${subSurfaceClass}`}>
               <span className="text-zinc-600 dark:text-zinc-300">
                 Your {lbScope} standing ({lbTimeframe.replace('_', ' ')}):{' '}
-                <strong className="font-mono text-zinc-950 dark:text-white">
+                <strong className="font-mono text-zinc-950 dark:text-white tabular-nums">
                   #{myRankIndex + 1} of {rankedUsers.length}
                 </strong>
               </span>
-              <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
+              <span className="font-mono font-semibold text-blue-500 tabular-nums">
                 {getScoreForTimeframe(profile).toLocaleString()} XP
               </span>
             </div>
@@ -1122,7 +1031,7 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500">
+                <tr className="border-b border-zinc-200/80 dark:border-white/[0.08] text-zinc-500 dark:text-zinc-400">
                   <th className="text-left py-2.5 pr-4 font-semibold w-16">Rank</th>
                   <th className="text-left py-2.5 px-2 font-semibold">Student</th>
                   <th className="text-left py-2.5 px-2 font-semibold">Campus / Dept</th>
@@ -1131,10 +1040,10 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                   <th className="text-right py-2.5 pl-4 font-semibold">Verified XP</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              <tbody className="divide-y divide-zinc-200/70 dark:divide-white/[0.06]">
                 {rankedUsers.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-zinc-500">
+                    <td colSpan={6} className="py-10 text-center text-zinc-500 dark:text-zinc-400">
                       No opted-in students for this leaderboard scope yet.
                     </td>
                   </tr>
@@ -1146,20 +1055,20 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                         key={u.uid}
                         className={
                           isSelf
-                            ? 'bg-blue-50/70 dark:bg-blue-950/25'
-                            : 'hover:bg-zinc-50/80 dark:hover:bg-zinc-800/30 transition-colors'
+                            ? 'bg-blue-500/[0.08]'
+                            : 'hover:bg-zinc-50 dark:hover:bg-white/[0.02] transition-colors'
                         }
                       >
                         <td className="py-3 pr-4 font-mono tabular-nums font-semibold">
                           <span
                             className={
                               idx === 0
-                                ? 'text-amber-600 dark:text-amber-400'
+                                ? 'text-amber-500'
                                 : idx === 1
-                                ? 'text-zinc-500 dark:text-zinc-300'
+                                ? 'text-zinc-400 dark:text-zinc-300'
                                 : idx === 2
-                                ? 'text-orange-600 dark:text-orange-400'
-                                : 'text-zinc-400'
+                                ? 'text-orange-500'
+                                : 'text-zinc-400 dark:text-zinc-500'
                             }
                           >
                             #{idx + 1}
@@ -1176,9 +1085,11 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
                             />
                             <div className="min-w-0">
                               <span className="truncate font-semibold">{u.displayName}</span>{' '}
-                              <span className="text-zinc-400 font-normal">@{u.username}</span>
+                              <span className="text-zinc-400 dark:text-zinc-500 font-normal">
+                                @{u.username}
+                              </span>
                               {isSelf && (
-                                <span className="ml-1.5 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                                <span className="ml-1.5 text-[11px] font-semibold text-blue-500">
                                   (You)
                                 </span>
                               )}
@@ -1205,7 +1116,7 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
               </tbody>
             </table>
           </div>
-        </div>
+        </Surface>
       )}
     </div>
   );

@@ -19,6 +19,14 @@ import { readPendingChallengeLink } from '../hooks/usePWAInstall';
 import { BrandLockup, BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { UserAvatar } from './UserAvatar';
+import {
+  btnPrimary,
+  btnSecondary,
+  inputClass,
+  SegmentedTabs,
+  subSurfaceClass,
+  surfaceClass,
+} from './ui/Primitives';
 
 const GOAL_SUGGESTIONS = [
   'Study & Exams',
@@ -127,50 +135,47 @@ export function SignInView({
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F5F7] dark:bg-[#0F0F0F] text-zinc-950 dark:text-zinc-100 flex flex-col justify-between">
+    <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#090B0E] text-zinc-900 dark:text-zinc-100 flex flex-col justify-between">
       <main className="flex-1 flex items-center justify-center px-4 py-10 sm:py-14">
         <div className="w-full max-w-[400px] space-y-6">
-          {/* Clean Brand Lockup */}
           <div className="flex flex-col items-center text-center">
             <BrandLogo size="lg" />
-            <h1 className="font-display mt-4 text-2xl sm:text-[28px] font-bold tracking-tight text-zinc-950 dark:text-white">
+            <h1 className="font-display mt-3.5 text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white">
               StrideCampus
             </h1>
-            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-              Habit &amp; Challenge Platform
+            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              Student Habit &amp; Challenge Platform
             </p>
           </div>
 
           {pendingChallenge && (
-            <div className="rounded-2xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/80 dark:bg-blue-950/30 px-4 py-3 flex items-start gap-2.5 text-xs text-blue-950 dark:text-blue-100">
+            <div className="rounded-xl border border-blue-500/25 bg-blue-500/[0.08] px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900 dark:text-blue-100">
               <Compass className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
               <div className="space-y-0.5">
                 <p className="font-semibold">Challenge Room Invite Ready</p>
                 <p className="text-[11px] opacity-85">
-                  Sign in (or install the app first) and you&apos;ll drop straight into this
-                  challenge room.
+                  Sign in to drop directly into this challenge room.
                 </p>
               </div>
             </div>
           )}
 
-          {/* Auth Card */}
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 sm:p-7 shadow-xs space-y-5">
+          <div className={`${surfaceClass} p-6 sm:p-7 space-y-5`}>
             <div className="space-y-1">
-              <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-white">
-                {mode === 'signin' ? 'Sign in to your account' : 'Create your account'}
+              <h2 className="font-display text-base font-semibold text-zinc-950 dark:text-white">
+                {mode === 'signin' ? 'Sign in to your workspace' : 'Create your account'}
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 {mode === 'signin'
-                  ? 'Welcome back. Pick up your daily habits and campus challenges.'
-                  : 'Track your daily habits, join challenges, and grow with friends.'}
+                  ? 'Pick up your daily habits, assignments, and campus challenges.'
+                  : 'Track habits, coordinate study routines, and join campus challenges.'}
               </p>
             </div>
 
             {(localMsg || errorMessage) && (
               <div
                 role="alert"
-                className="px-3.5 py-2.5 rounded-xl border border-red-200 dark:border-red-900/70 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300 leading-relaxed"
+                className="px-3.5 py-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 leading-relaxed"
               >
                 {localMsg || errorMessage}
               </div>
@@ -179,31 +184,28 @@ export function SignInView({
             {statusMessage && (
               <div
                 role="status"
-                className="px-3.5 py-2.5 rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50 dark:bg-emerald-950/40 text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed"
+                className="px-3.5 py-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300 leading-relaxed"
               >
                 {statusMessage}
               </div>
             )}
 
-            {/* Primary Social Sign-In */}
             <button
               type="button"
               onClick={handleGoogleSignIn}
               disabled={googleBusy || submitting}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-700/80 text-zinc-900 dark:text-zinc-100 text-sm font-medium inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
+              className={`${btnSecondary} w-full min-h-[44px]`}
             >
               <GoogleMark />
               <span>{googleBusy ? 'Connecting Google...' : 'Continue with Google'}</span>
             </button>
 
-            {/* Divider */}
             <div className="flex items-center gap-3">
-              <div className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
-              <span className="text-xs text-zinc-400 dark:text-zinc-500">or</span>
-              <div className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
+              <div className="h-px flex-1 bg-zinc-200 dark:bg-white/[0.08]" />
+              <span className="text-[11px] text-zinc-400 dark:text-zinc-500">or</span>
+              <div className="h-px flex-1 bg-zinc-200 dark:bg-white/[0.08]" />
             </div>
 
-            {/* Email / Password Form */}
             <form onSubmit={handleFormSubmit} className="space-y-3.5">
               {mode === 'signup' && (
                 <div>
@@ -220,7 +222,7 @@ export function SignInView({
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="e.g., Aarav Sharma"
-                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60 text-zinc-950 dark:text-zinc-100 placeholder:text-zinc-400 focus:bg-white dark:focus:bg-zinc-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none transition-colors"
+                    className={`${inputClass} min-h-[42px]`}
                   />
                 </div>
               )}
@@ -240,7 +242,7 @@ export function SignInView({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@college.edu"
-                  className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60 text-zinc-950 dark:text-zinc-100 placeholder:text-zinc-400 focus:bg-white dark:focus:bg-zinc-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none transition-colors"
+                  className={`${inputClass} min-h-[42px]`}
                 />
               </div>
 
@@ -273,13 +275,13 @@ export function SignInView({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password"
-                    className="w-full pl-3.5 pr-10 py-2.5 min-h-[44px] text-sm rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60 text-zinc-950 dark:text-zinc-100 placeholder:text-zinc-400 focus:bg-white dark:focus:bg-zinc-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none transition-colors"
+                    className={`${inputClass} min-h-[42px] pr-10`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -289,7 +291,7 @@ export function SignInView({
               <button
                 type="submit"
                 disabled={submitting || googleBusy}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors disabled:opacity-60"
+                className={`${btnPrimary} w-full min-h-[44px]`}
               >
                 {submitting
                   ? mode === 'signin'
@@ -302,7 +304,6 @@ export function SignInView({
             </form>
           </div>
 
-          {/* Account Switch */}
           <p className="text-center text-xs text-zinc-600 dark:text-zinc-400">
             {mode === 'signin' ? "Don't have an account? " : 'Already have an account? '}
             <button
@@ -319,7 +320,7 @@ export function SignInView({
         </div>
       </main>
 
-      <footer className="py-4 px-6 flex flex-col sm:flex-row items-center justify-center gap-3 text-center text-xs text-zinc-400 dark:text-zinc-500">
+      <footer className="py-4 px-6 flex flex-col sm:flex-row items-center justify-center gap-3 text-center text-xs text-zinc-500 dark:text-zinc-500">
         <span>StrideCampus · Private habits by default · Offline sync</span>
         <PWAInstallButton compact showGuideEvenIfUnsupported label="Install App" />
       </footer>
@@ -386,7 +387,7 @@ export function OnboardingView({
   onSignOut,
   errorMessage,
 }: OnboardingViewProps) {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<'1' | '2' | '3'>('1');
   const [stepWarning, setStepWarning] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -425,14 +426,19 @@ export function OnboardingView({
   };
 
   const handleNextStep = () => {
-    if (step === 1) {
+    if (step === '1') {
       if (!obDisplayName.trim() || obUsername.trim().length < 2) {
         setStepWarning('Enter a display name and a username of at least 2 characters.');
         return;
       }
+      setStepWarning(null);
+      setStep('2');
+      return;
     }
-    setStepWarning(null);
-    setStep((prev) => (prev < 3 ? ((prev + 1) as 1 | 2 | 3) : 3));
+    if (step === '2') {
+      setStepWarning(null);
+      setStep('3');
+    }
   };
 
   const privacySummaryMap: Record<PrivacyLevel, { title: string; desc: string }> = {
@@ -451,10 +457,9 @@ export function OnboardingView({
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F5F7] dark:bg-[#0F0F0F] text-zinc-950 dark:text-zinc-100 flex flex-col">
-      {/* Top App Bar */}
-      <header className="w-full border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0F0F0F]">
-        <div className="max-w-6xl mx-auto px-5 lg:px-8 h-14 flex items-center justify-between gap-6">
+    <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#090B0E] text-zinc-900 dark:text-zinc-100 flex flex-col">
+      <header className="w-full border-b border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1016]">
+        <div className="max-w-5xl mx-auto px-5 lg:px-8 h-14 flex items-center justify-between gap-6">
           <BrandLockup size="sm" />
 
           <span className="hidden sm:inline-block text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
@@ -471,84 +476,55 @@ export function OnboardingView({
         </div>
       </header>
 
-      {/* Main Split Setup */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-5 lg:px-8 py-8 lg:py-10">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-          {/* Left Form Column */}
-          <form
-            onSubmit={onSubmit}
-            className="lg:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 sm:p-7 space-y-6"
-          >
+      <main className="flex-1 max-w-5xl w-full mx-auto px-5 lg:px-8 py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form onSubmit={onSubmit} className={`lg:col-span-7 ${surfaceClass} p-6 space-y-6`}>
             <div className="space-y-4">
               <div>
                 {pendingChallenge && (
-                  <div className="mb-3 rounded-xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/70 dark:bg-blue-950/30 px-3.5 py-2.5 text-xs text-blue-950 dark:text-blue-100 flex items-center gap-2">
+                  <div className="mb-3 rounded-lg border border-blue-500/25 bg-blue-500/[0.08] px-3.5 py-2.5 text-xs text-blue-900 dark:text-blue-100 flex items-center gap-2">
                     <Compass className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                     <span>
-                      Your Challenge Room invite is saved — complete setup to enter right away.
+                      Your Challenge Room invite is saved — finish setup to enter right away.
                     </span>
                   </div>
                 )}
                 {email && (
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">{email}</p>
                 )}
-                <h1 className="font-display mt-1 text-2xl font-bold tracking-tight text-zinc-950 dark:text-white">
+                <h1 className="font-display mt-1 text-xl font-semibold tracking-tight text-zinc-950 dark:text-white">
                   Set up your profile
                 </h1>
-                <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-                  Choose your handle, campus info, and privacy settings.
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  Choose your handle, campus info, and default privacy preferences.
                 </p>
               </div>
 
-              <div
-                role="tablist"
-                aria-label="Onboarding steps"
-                className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800"
-              >
-                {[
-                  { id: 1 as const, label: '1. Identity' },
-                  { id: 2 as const, label: '2. Campus & Goals' },
-                  { id: 3 as const, label: '3. Privacy' },
-                ].map((tab) => {
-                  const isActive = step === tab.id;
-                  const isCompleted = step > tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => {
-                        setStepWarning(null);
-                        setStep(tab.id);
-                      }}
-                      className={`px-3 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap truncate flex items-center justify-center gap-1.5 ${
-                        isActive
-                          ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
-                          : isCompleted
-                          ? 'text-blue-600 dark:text-blue-400'
-                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
-                      }`}
-                    >
-                      {isCompleted && <Check className="w-3.5 h-3.5 shrink-0" />}
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <SegmentedTabs
+                ariaLabel="Onboarding steps"
+                value={step}
+                onChange={(val) => {
+                  setStepWarning(null);
+                  setStep(val);
+                }}
+                items={[
+                  { id: '1', label: '1. Identity' },
+                  { id: '2', label: '2. Campus & Goals' },
+                  { id: '3', label: '3. Privacy' },
+                ]}
+              />
             </div>
 
             {(stepWarning || errorMessage) && (
               <div
                 role="alert"
-                className="px-3.5 py-2.5 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300"
+                className="px-3.5 py-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300"
               >
                 {stepWarning || errorMessage}
               </div>
             )}
 
-            {/* Step 1: Identity & Avatar */}
-            {step === 1 && (
+            {step === '1' && (
               <div className="space-y-5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -565,7 +541,7 @@ export function OnboardingView({
                       value={obDisplayName}
                       onChange={(e) => setObDisplayName(e.target.value)}
                       placeholder="e.g., Aarav Sharma"
-                      className="w-full px-3.5 py-2.5 min-h-[42px] text-sm rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60 text-zinc-950 dark:text-zinc-100 focus:bg-white dark:focus:bg-zinc-900 focus:border-blue-600 focus:outline-none"
+                      className={inputClass}
                     />
                   </div>
 
@@ -577,7 +553,7 @@ export function OnboardingView({
                       Username
                     </label>
                     <div className="relative">
-                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400">
                         @
                       </span>
                       <input
@@ -587,22 +563,23 @@ export function OnboardingView({
                         value={obUsername}
                         onChange={(e) => setObUsername(e.target.value)}
                         placeholder="aarav_cse"
-                        className="w-full pl-8 pr-3.5 py-2.5 min-h-[42px] text-sm font-mono rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60 text-zinc-950 dark:text-zinc-100 focus:bg-white dark:focus:bg-zinc-900 focus:border-blue-600 focus:outline-none"
+                        className={`${inputClass} pl-7 font-mono`}
                       />
                     </div>
                   </div>
                 </div>
 
-                {/* Custom Profile Photo Upload + Preset Avatars */}
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                       Profile Photo or Character Avatar
                     </span>
-                    <span className="text-xs text-zinc-400">Can be changed anytime</span>
+                    <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Editable anytime in Settings
+                    </span>
                   </div>
 
-                  <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/40 flex flex-wrap items-center justify-between gap-3">
+                  <div className={`${subSurfaceClass} p-3.5 flex flex-wrap items-center justify-between gap-3`}>
                     <div className="flex items-center gap-3 min-w-0">
                       <UserAvatar
                         displayName={obDisplayName || 'Student'}
@@ -615,7 +592,7 @@ export function OnboardingView({
                           {obPhotoDataUrl ? 'Custom profile photo ready' : 'Upload a profile photo'}
                         </p>
                         <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                          JPG, PNG, or WebP · automatically cropped &amp; compressed
+                          JPG, PNG, or WebP · automatically cropped and compressed
                         </p>
                       </div>
                     </div>
@@ -648,17 +625,19 @@ export function OnboardingView({
                         type="button"
                         disabled={photoBusy}
                         onClick={() => photoInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                        className={`${btnSecondary} min-h-[36px] px-3 text-xs`}
                       >
                         <Camera className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                        <span>{photoBusy ? 'Processing...' : obPhotoDataUrl ? 'Change Photo' : 'Upload Photo'}</span>
+                        <span>
+                          {photoBusy ? 'Processing...' : obPhotoDataUrl ? 'Change Photo' : 'Upload Photo'}
+                        </span>
                       </button>
                       {obPhotoDataUrl && (
                         <button
                           type="button"
                           onClick={() => setObPhotoDataUrl('')}
                           aria-label="Remove uploaded photo"
-                          className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                          className="w-9 h-9 rounded-lg border border-zinc-200 dark:border-white/[0.1] flex items-center justify-center text-zinc-500 hover:text-rose-500 transition-colors"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -678,13 +657,13 @@ export function OnboardingView({
                             setObAvatarId(av.id);
                             setObPhotoDataUrl('');
                           }}
-                          className={`p-3 rounded-xl border text-left transition-all flex sm:flex-col items-center sm:items-start gap-3 sm:gap-2 ${
+                          className={`p-3 rounded-lg border text-left transition-colors flex sm:flex-col items-center sm:items-start gap-3 sm:gap-2 ${
                             active
-                              ? 'border-blue-600 bg-blue-50/60 dark:bg-blue-950/30 ring-1 ring-blue-600'
-                              : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                              ? 'border-blue-600 bg-blue-500/[0.08]'
+                              : 'border-zinc-200 dark:border-white/[0.08] hover:border-zinc-300 dark:hover:border-white/[0.16]'
                           }`}
                         >
-                          <div className="w-12 h-12 rounded-xl overflow-hidden bg-zinc-200 dark:bg-zinc-800 shrink-0">
+                          <div className="w-11 h-11 rounded-lg overflow-hidden bg-zinc-200 dark:bg-[#171B24] shrink-0">
                             <img
                               src={av.imagePath}
                               alt={av.label}
@@ -692,10 +671,10 @@ export function OnboardingView({
                             />
                           </div>
                           <div className="min-w-0">
-                            <p className="text-sm font-semibold text-zinc-950 dark:text-white">
+                            <p className="text-xs font-semibold text-zinc-950 dark:text-white">
                               {av.label}
                             </p>
-                            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                               {av.roleTitle}
                             </p>
                           </div>
@@ -707,8 +686,7 @@ export function OnboardingView({
               </div>
             )}
 
-            {/* Step 2: Academic Context & Goals */}
-            {step === 2 && (
+            {step === '2' && (
               <div className="space-y-5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="sm:col-span-2">
@@ -724,7 +702,7 @@ export function OnboardingView({
                       value={obCollegeName}
                       onChange={(e) => setObCollegeName(e.target.value)}
                       placeholder="e.g., National Institute of Technology"
-                      className="w-full px-3.5 py-2.5 min-h-[42px] text-sm rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60 text-zinc-950 dark:text-zinc-100 focus:bg-white dark:focus:bg-zinc-900 focus:border-blue-600 focus:outline-none"
+                      className={inputClass}
                     />
                   </div>
 
@@ -741,7 +719,7 @@ export function OnboardingView({
                       value={obDepartment}
                       onChange={(e) => setObDepartment(e.target.value)}
                       placeholder="B.Tech CSE"
-                      className="w-full px-3.5 py-2.5 min-h-[42px] text-sm rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60 text-zinc-950 dark:text-zinc-100 focus:bg-white dark:focus:bg-zinc-900 focus:border-blue-600 focus:outline-none"
+                      className={inputClass}
                     />
                   </div>
 
@@ -758,7 +736,7 @@ export function OnboardingView({
                       value={obYear}
                       onChange={(e) => setObYear(e.target.value)}
                       placeholder="1st Year"
-                      className="w-full px-3.5 py-2.5 min-h-[42px] text-sm rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60 text-zinc-950 dark:text-zinc-100 focus:bg-white dark:focus:bg-zinc-900 focus:border-blue-600 focus:outline-none"
+                      className={inputClass}
                     />
                   </div>
                 </div>
@@ -784,7 +762,7 @@ export function OnboardingView({
                           className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
                             active
                               ? 'border-blue-600 bg-blue-600 text-white'
-                              : 'border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300'
+                              : 'border-zinc-200 dark:border-white/[0.1] bg-zinc-100 dark:bg-[#171B24] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/[0.2]'
                           }`}
                         >
                           {goal}
@@ -798,14 +776,13 @@ export function OnboardingView({
                     value={obGoals}
                     onChange={(e) => setObGoals(e.target.value)}
                     placeholder="Comma-separated goals (e.g., Reading, Coding, Fitness)"
-                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60 text-zinc-950 dark:text-zinc-100 focus:bg-white dark:focus:bg-zinc-900 focus:border-blue-600 focus:outline-none"
+                    className={inputClass}
                   />
                 </div>
               </div>
             )}
 
-            {/* Step 3: Privacy & Starter Workspace */}
-            {step === 3 && (
+            {step === '3' && (
               <div className="space-y-5">
                 <div className="space-y-2">
                   <span className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
@@ -822,19 +799,19 @@ export function OnboardingView({
                           type="button"
                           aria-pressed={active}
                           onClick={() => setObPrivacy(level)}
-                          className={`p-3.5 rounded-xl border text-left transition-all space-y-1 ${
+                          className={`p-3.5 rounded-lg border text-left transition-colors space-y-1 ${
                             active
-                              ? 'border-blue-600 bg-blue-50/60 dark:bg-blue-950/30 ring-1 ring-blue-600'
-                              : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                              ? 'border-blue-600 bg-blue-500/[0.08]'
+                              : 'border-zinc-200 dark:border-white/[0.08] hover:border-zinc-300 dark:hover:border-white/[0.16]'
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <Icon className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                            <span className="text-sm font-semibold text-zinc-950 dark:text-white">
+                            <span className="text-xs font-semibold text-zinc-950 dark:text-white">
                               {privacySummaryMap[level].title}
                             </span>
                           </div>
-                          <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-snug">
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
                             {privacySummaryMap[level].desc}
                           </p>
                         </button>
@@ -843,14 +820,14 @@ export function OnboardingView({
                   </div>
                 </div>
 
-                <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl">
+                <div className="divide-y divide-zinc-200 dark:divide-white/[0.08] border border-zinc-200 dark:border-white/[0.08] rounded-lg">
                   <label className="p-4 flex items-start justify-between gap-4 cursor-pointer">
                     <div className="space-y-0.5">
-                      <span className="block text-sm font-medium text-zinc-950 dark:text-white">
+                      <span className="block text-xs font-semibold text-zinc-950 dark:text-white">
                         Show rank on leaderboards
                       </span>
-                      <span className="block text-xs text-zinc-500 dark:text-zinc-400">
-                        Appear in friends, group, and campus standings. Private habits stay hidden.
+                      <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
+                        Appear in friends, group, and campus standings. Private habits remain hidden.
                       </span>
                     </div>
                     <input
@@ -863,10 +840,10 @@ export function OnboardingView({
 
                   <label className="p-4 flex items-start justify-between gap-4 cursor-pointer">
                     <div className="space-y-0.5">
-                      <span className="block text-sm font-medium text-zinc-950 dark:text-white">
+                      <span className="block text-xs font-semibold text-zinc-950 dark:text-white">
                         Start with sample habits, tasks &amp; morning routine
                       </span>
-                      <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                      <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
                         Preloads starter habits, tasks, a morning routine, and a 7-day reading sprint.
                       </span>
                     </div>
@@ -881,41 +858,32 @@ export function OnboardingView({
               </div>
             )}
 
-            {/* Footer Controls */}
-            <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-4">
-              {step > 1 ? (
+            <div className="pt-4 border-t border-zinc-200 dark:border-white/[0.08] flex items-center justify-between gap-4">
+              {step !== '1' ? (
                 <button
                   type="button"
                   onClick={() => {
                     setStepWarning(null);
-                    setStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3) : 1));
+                    setStep((prev) => (prev === '3' ? '2' : '1'));
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+                  className={btnSecondary}
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Back</span>
                 </button>
               ) : (
-                <span className="text-xs text-zinc-400 dark:text-zinc-500">
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">
                   Habits are private by default
                 </span>
               )}
 
-              {step < 3 ? (
-                <button
-                  type="button"
-                  onClick={handleNextStep}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 min-h-[40px] text-xs font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-                >
+              {step !== '3' ? (
+                <button type="button" onClick={handleNextStep} className={btnPrimary}>
                   <span>Continue</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               ) : (
-                <button
-                  type="submit"
-                  disabled={obSubmitting}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 min-h-[40px] text-xs font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
-                >
+                <button type="submit" disabled={obSubmitting} className={btnPrimary}>
                   <Check className="w-4 h-4" />
                   <span>{obSubmitting ? 'Finishing setup...' : 'Get Started'}</span>
                 </button>
@@ -923,9 +891,8 @@ export function OnboardingView({
             </div>
           </form>
 
-          {/* Right Live Profile Card */}
-          <aside className="lg:col-span-5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 space-y-5 lg:sticky lg:top-8">
-            <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3.5">
+          <aside className={`lg:col-span-5 ${surfaceClass} p-6 space-y-5 lg:sticky lg:top-8`}>
+            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-white/[0.08] pb-3.5">
               <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                 Profile Preview
               </span>
@@ -942,7 +909,7 @@ export function OnboardingView({
                 size="lg"
               />
               <div className="min-w-0">
-                <p className="font-display text-base font-bold text-zinc-950 dark:text-white truncate">
+                <p className="font-display text-base font-semibold text-zinc-950 dark:text-white truncate">
                   {obDisplayName.trim() || 'Your Display Name'}
                 </p>
                 <p className="text-xs font-mono text-zinc-500 dark:text-zinc-400 truncate">
@@ -957,7 +924,7 @@ export function OnboardingView({
             </div>
 
             {parsedGoals.length > 0 && (
-              <div className="pt-3.5 border-t border-zinc-100 dark:border-zinc-800 space-y-1">
+              <div className="pt-3.5 border-t border-zinc-200 dark:border-white/[0.08] space-y-1">
                 <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Focus Goals</p>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
                   {parsedGoals.join(' · ')}
@@ -965,7 +932,7 @@ export function OnboardingView({
               </div>
             )}
 
-            <div className="pt-3.5 border-t border-zinc-100 dark:border-zinc-800 space-y-2.5 text-xs">
+            <div className="pt-3.5 border-t border-zinc-200 dark:border-white/[0.08] space-y-2.5 text-xs">
               <p className="font-medium text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
                 <Shield className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                 <span>Privacy Summary</span>
@@ -987,7 +954,7 @@ export function OnboardingView({
                   <dd className="font-medium text-zinc-900 dark:text-zinc-200 flex items-center gap-1">
                     {obShowOnLeaderboard ? (
                       <>
-                        <Eye className="w-3.5 h-3.5 text-blue-600" />
+                        <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                         <span>Visible</span>
                       </>
                     ) : (

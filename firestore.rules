@@ -43,6 +43,27 @@ service cloud.firestore {
         get(/databases/$(database)/documents/colleges/$(collegeId)/organisers/$(request.auth.uid)).data.status == 'approved';
     }
 
+    function friendshipDocId(uidA, uidB) {
+      return uidA < uidB ? 'fr_' + uidA + '_' + uidB : 'fr_' + uidB + '_' + uidA;
+    }
+
+    function isFriendsWith(targetUid) {
+      return isVerifiedUser()
+        && isValidId(targetUid)
+        && exists(/databases/$(database)/documents/friendships/$(friendshipDocId(request.auth.uid, targetUid)))
+        && get(/databases/$(database)/documents/friendships/$(friendshipDocId(request.auth.uid, targetUid))).data.status == 'accepted';
+    }
+
+    function isChallengePublicOrMember(challengeId) {
+      return isValidId(challengeId)
+        && exists(/databases/$(database)/documents/challenges/$(challengeId))
+        && (
+          get(/databases/$(database)/documents/challenges/$(challengeId)).data.visibility == 'public' ||
+          get(/databases/$(database)/documents/challenges/$(challengeId)).data.creatorId == request.auth.uid ||
+          exists(/databases/$(database)/documents/challengeParticipants/$(challengeId + '_' + request.auth.uid))
+        );
+    }
+
     // --- Validation Blueprints ---
 
     function isValidUserProfile(data) {
@@ -52,7 +73,7 @@ service cloud.firestore {
         && data.username is string && data.username.size() >= 2 && data.username.size() <= 32
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64
         && (!('avatarId' in data) || (data.avatarId is string && data.avatarId.size() <= 64))
-        && (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 130000 && (data.photoDataUrl == '' || data.photoDataUrl.matches('^data:image/.*'))))
+        && (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 130000 && (data.photoDataUrl == '' || data.photoDataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))))
         && (!('avatarFrame' in data) || (data.avatarFrame is string && data.avatarFrame.size() <= 40))
         && (!('collegeId' in data) || (data.collegeId is string && data.collegeId.size() <= 64))
         && (!('collegeName' in data) || (data.collegeName is string && data.collegeName.size() <= 120))
@@ -64,12 +85,12 @@ service cloud.firestore {
         && data.privacyLevel in ['public', 'friends', 'private']
         && data.showOnLeaderboard is bool
         && data.role in ['student', 'creator', 'moderator', 'organiser', 'admin']
-        && data.xp is number && data.xp >= 0
-        && (!('weeklyXp' in data) || (data.weeklyXp is number && data.weeklyXp >= 0))
-        && (!('monthlyXp' in data) || (data.monthlyXp is number && data.monthlyXp >= 0))
-        && data.level is number && data.level >= 1
-        && data.coins is number && data.coins >= 0
-        && (!('streakBest' in data) || (data.streakBest is number && data.streakBest >= 0))
+        && data.xp is number && data.xp >= 0 && data.xp <= 1000000
+        && (!('weeklyXp' in data) || (data.weeklyXp is number && data.weeklyXp >= 0 && data.weeklyXp <= 1000000))
+        && (!('monthlyXp' in data) || (data.monthlyXp is number && data.monthlyXp >= 0 && data.monthlyXp <= 1000000))
+        && data.level is number && data.level >= 1 && data.level <= 1000
+        && data.coins is number && data.coins >= 0 && data.coins <= 1000000
+        && (!('streakBest' in data) || (data.streakBest is number && data.streakBest >= 0 && data.streakBest <= 10000))
         && (!('unlockedItems' in data) || (data.unlockedItems is list && data.unlockedItems.size() <= 50 && (data.unlockedItems.size() == 0 || data.unlockedItems[0] is string)))
         && (!('badges' in data) || (data.badges is list && data.badges.size() <= 50 && (data.badges.size() == 0 || data.badges[0] is string)))
         && (!('rankHistory' in data) || (data.rankHistory is list && data.rankHistory.size() <= 60 && (data.rankHistory.size() == 0 || data.rankHistory[0] is map)))
@@ -181,10 +202,18 @@ service cloud.firestore {
         && data.ownerId == request.auth.uid
         && data.sourceType in ['habit_checkin', 'task_complete', 'streak_bonus', 'challenge_complete', 'quest_complete', 'milestone']
         && data.sourceId is string && data.sourceId.size() >= 1 && data.sourceId.size() <= 160
-        && data.xpDelta is number && data.xpDelta >= 0 && data.xpDelta <= 500
-        && data.coinsDelta is number && data.coinsDelta >= 0 && data.coinsDelta <= 500
+        && data.xpDelta is number && data.xpDelta >= 0 && data.xpDelta <= 100
+        && data.coinsDelta is number && data.coinsDelta >= 0 && data.coinsDelta <= 50
         && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 180
         && data.dateKey is string && data.dateKey.size() <= 16
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChallengeCode(data) {
+      return data.keys().hasAll(['challengeId', 'creatorId', 'createdAt'])
+        && data.keys().hasOnly(['challengeId', 'creatorId', 'createdAt'])
+        && isValidId(data.challengeId)
+        && isValidId(data.creatorId)
         && data.createdAt is timestamp;
     }
 
@@ -377,7 +406,7 @@ service cloud.firestore {
         && isValidId(data.challengeId)
         && (!('challengeTitle' in data) || (data.challengeTitle is string && data.challengeTitle.size() <= 140))
         && (!('evidenceNote' in data) || (data.evidenceNote is string && data.evidenceNote.size() <= 500))
-        && (!('evidenceUrl' in data) || (data.evidenceUrl is string && data.evidenceUrl.size() <= 130000 && (data.evidenceUrl == '' || data.evidenceUrl.matches('^data:image/.*'))))
+        && (!('evidenceUrl' in data) || (data.evidenceUrl is string && data.evidenceUrl.size() <= 130000 && (data.evidenceUrl == '' || data.evidenceUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))))
         && (!('verifierId' in data) || (data.verifierId is string && data.verifierId.size() <= 128))
         && (!('verifierName' in data) || (data.verifierName is string && data.verifierName.size() <= 64))
         && (!('flaggedSuspicious' in data) || data.flaggedSuspicious is bool)
@@ -475,7 +504,11 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin() || (isVerifiedUser() && existing().privacyLevel != 'private'));
+      allow get: if isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        (isVerifiedUser() && resource != null && (existing().privacyLevel == 'public' || (existing().privacyLevel == 'friends' && isFriendsWith(userId))))
+      );
       allow list: if isAdmin() || (isVerifiedUser() && (existing().privacyLevel == 'public' || existing().uid == request.auth.uid));
       allow create: if isValidId(userId)
         && isOwner(userId)
@@ -504,10 +537,13 @@ service cloud.firestore {
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['xp', 'weeklyXp', 'monthlyXp', 'level', 'coins', 'streakBest', 'unlockedItems', 'badges', 'rankHistory', 'updatedAt'])
                 && incoming().xp >= existing().xp
-                && incoming().xp <= existing().xp + 500
-                && (!('weeklyXp' in incoming()) || !('weeklyXp' in existing()) || incoming().weeklyXp >= existing().weeklyXp)
-                && (!('monthlyXp' in incoming()) || !('monthlyXp' in existing()) || incoming().monthlyXp >= existing().monthlyXp)
-                && incoming().coins <= existing().coins + 500
+                && incoming().xp <= existing().xp + 150
+                && (!('weeklyXp' in incoming()) || (!('weeklyXp' in existing()) ? incoming().weeklyXp <= 150 : (incoming().weeklyXp >= existing().weeklyXp && incoming().weeklyXp <= existing().weeklyXp + 150)))
+                && (!('monthlyXp' in incoming()) || (!('monthlyXp' in existing()) ? incoming().monthlyXp <= 150 : (incoming().monthlyXp >= existing().monthlyXp && incoming().monthlyXp <= existing().monthlyXp + 150)))
+                && (
+                  (incoming().coins >= existing().coins && incoming().coins <= existing().coins + 100) ||
+                  (incoming().coins < existing().coins && incoming().coins >= 0 && incoming().xp == existing().xp && incoming().level == existing().level)
+                )
               )
             )
           )
@@ -558,7 +594,7 @@ service cloud.firestore {
     }
 
     match /tasks/{taskId} {
-      allow get: if isValidId(taskId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow get: if isValidId(taskId) && (isAdmin() || (isVerifiedUser() && resource != null && existing().ownerId == request.auth.uid));
       allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
       allow create: if isValidId(taskId)
         && isVerifiedUser()
@@ -582,7 +618,7 @@ service cloud.firestore {
     }
 
     match /habits/{habitId} {
-      allow get: if isValidId(habitId) && (existing().ownerId == request.auth.uid || isAdmin() || (isVerifiedUser() && existing().privacy != 'private'));
+      allow get: if isValidId(habitId) && (isAdmin() || (isVerifiedUser() && resource != null && (existing().ownerId == request.auth.uid || existing().privacy == 'public' || (existing().privacy == 'friends' && isFriendsWith(existing().ownerId)))));
       allow list: if isAdmin() || (isVerifiedUser() && (existing().ownerId == request.auth.uid || existing().privacy == 'public'));
       allow create: if isValidId(habitId)
         && isVerifiedUser()
@@ -606,7 +642,7 @@ service cloud.firestore {
     }
 
     match /routines/{routineId} {
-      allow get: if isValidId(routineId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow get: if isValidId(routineId) && (isAdmin() || (isVerifiedUser() && resource != null && existing().ownerId == request.auth.uid));
       allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
       allow create: if isValidId(routineId)
         && isVerifiedUser()
@@ -630,7 +666,7 @@ service cloud.firestore {
     }
 
     match /checkins/{checkinId} {
-      allow get: if isValidId(checkinId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow get: if isValidId(checkinId) && (isAdmin() || (isVerifiedUser() && ((resource == null && checkinId.matches('^' + request.auth.uid + '_.*')) || (resource != null && existing().ownerId == request.auth.uid))));
       allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
       allow create: if isValidId(checkinId)
         && isVerifiedUser()
@@ -653,7 +689,7 @@ service cloud.firestore {
     }
 
     match /xpLedger/{ledgerId} {
-      allow get: if isValidId(ledgerId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow get: if isValidId(ledgerId) && (isAdmin() || (isVerifiedUser() && ((resource == null && ledgerId.matches('^' + request.auth.uid + '_.*')) || (resource != null && existing().ownerId == request.auth.uid))));
       allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
       allow create: if isValidId(ledgerId)
         && isVerifiedUser()
@@ -663,12 +699,25 @@ service cloud.firestore {
     }
 
     match /challenges/{challengeId} {
-      allow get: if isValidId(challengeId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow get: if isValidId(challengeId) && (
+        isAdmin() ||
+        (
+          isVerifiedUser() &&
+          resource != null &&
+          (
+            existing().visibility == 'public' ||
+            existing().creatorId == request.auth.uid ||
+            ('inviteCode' in existing()) ||
+            exists(/databases/$(database)/documents/challengeParticipants/$(challengeId + '_' + request.auth.uid))
+          )
+        )
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && (existing().visibility == 'public' || existing().creatorId == request.auth.uid));
       allow create: if isValidId(challengeId)
         && isVerifiedUser()
         && isValidChallenge(incoming())
         && incoming().creatorId == request.auth.uid
+        && incoming().participantCount == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
@@ -686,18 +735,63 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (existing().creatorId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'maxParticipants', 'rulesSummary', 'featured', 'seasonTag', 'status', 'updatedAt'])) ||
-          (incoming().diff(existing()).affectedKeys().hasOnly(['participantCount', 'updatedAt']) && incoming().participantCount >= 0 && incoming().participantCount <= existing().participantCount + 1 && incoming().participantCount >= existing().participantCount - 1)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['participantCount', 'updatedAt'])
+            && (
+              (
+                existing().status != 'flagged'
+                && (!('maxParticipants' in existing()) || existing().participantCount < existing().maxParticipants)
+                && !exists(/databases/$(database)/documents/challengeParticipants/$(challengeId + '_' + request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/challengeParticipants/$(challengeId + '_' + request.auth.uid))
+                && incoming().participantCount == existing().participantCount + 1
+              ) ||
+              (
+                exists(/databases/$(database)/documents/challengeParticipants/$(challengeId + '_' + request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/challengeParticipants/$(challengeId + '_' + request.auth.uid))
+                && incoming().participantCount == (existing().participantCount > 0 ? existing().participantCount - 1 : 0)
+              )
+            )
+          )
         );
       allow delete: if isValidId(challengeId) && (existing().creatorId == request.auth.uid || isAdmin());
     }
 
+    match /challengeCodes/{code} {
+      allow get: if isValidId(code) && isVerifiedUser();
+      allow list: if false;
+      allow create: if isValidId(code)
+        && isVerifiedUser()
+        && isValidChallengeCode(incoming())
+        && incoming().creatorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/challenges/$(incoming().challengeId))
+        && getAfter(/databases/$(database)/documents/challenges/$(incoming().challengeId)).data.creatorId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isValidId(code) && (isAdmin() || (isVerifiedUser() && existing().creatorId == request.auth.uid));
+    }
+
     match /challengeParticipants/{partId} {
-      allow get: if isValidId(partId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin() || existing().completed == true || existing().progressValue >= 0);
+      allow get: if isValidId(partId) && (
+        isAdmin() ||
+        (
+          isVerifiedUser() &&
+          (
+            (resource == null && partId.matches('.*_' + request.auth.uid + '$')) ||
+            (resource != null && (existing().userId == request.auth.uid || isChallengePublicOrMember(existing().challengeId)))
+          )
+        )
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && (existing().userId == request.auth.uid || isChallengePublicOrMember(existing().challengeId)));
       allow create: if isValidId(partId)
         && isVerifiedUser()
         && isValidChallengeParticipant(incoming())
+        && partId == incoming().challengeId + '_' + request.auth.uid
+        && incoming().progressValue == 0
+        && incoming().completed == false
         && exists(/databases/$(database)/documents/challenges/$(incoming().challengeId))
+        && get(/databases/$(database)/documents/challenges/$(incoming().challengeId)).data.status != 'flagged'
+        && (!('maxParticipants' in get(/databases/$(database)/documents/challenges/$(incoming().challengeId)).data) || get(/databases/$(database)/documents/challenges/$(incoming().challengeId)).data.participantCount < get(/databases/$(database)/documents/challenges/$(incoming().challengeId)).data.maxParticipants)
+        && getAfter(/databases/$(database)/documents/challenges/$(incoming().challengeId)).data.participantCount == get(/databases/$(database)/documents/challenges/$(incoming().challengeId)).data.participantCount + 1
         && incoming().joinedAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(partId)
@@ -708,12 +802,14 @@ service cloud.firestore {
         && incoming().userId == existing().userId
         && incoming().joinedAt == existing().joinedAt
         && incoming().updatedAt == request.time
+        && incoming().progressValue >= existing().progressValue
+        && (!incoming().completed || incoming().progressValue >= get(/databases/$(database)/documents/challenges/$(existing().challengeId)).data.targetValue)
         && incoming().diff(existing()).affectedKeys().hasOnly(['progressValue', 'completed', 'updatedAt']);
       allow delete: if isValidId(partId) && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /challengeInvites/{inviteId} {
-      allow get: if isValidId(inviteId) && (isAdmin() || (isVerifiedUser() && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid)));
+      allow get: if isValidId(inviteId) && (isAdmin() || (isVerifiedUser() && resource != null && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid)));
       allow list: if isAdmin() || (isVerifiedUser() && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid));
       allow create: if isValidId(inviteId)
         && isVerifiedUser()
@@ -735,14 +831,21 @@ service cloud.firestore {
     }
 
     match /challengeNudges/{nudgeId} {
-      allow get: if isValidId(nudgeId) && (isAdmin() || (isVerifiedUser() && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid)));
+      allow get: if isValidId(nudgeId) && (isAdmin() || (isVerifiedUser() && resource != null && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid)));
       allow list: if isAdmin() || (isVerifiedUser() && (existing().recipientId == request.auth.uid || existing().senderId == request.auth.uid));
       allow create: if isValidId(nudgeId)
         && isVerifiedUser()
         && isValidChallengeNudge(incoming())
         && incoming().senderId == request.auth.uid
         && incoming().acknowledged == false
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (
+          (
+            exists(/databases/$(database)/documents/challengeParticipants/$(incoming().challengeId + '_' + request.auth.uid)) &&
+            exists(/databases/$(database)/documents/challengeParticipants/$(incoming().challengeId + '_' + incoming().recipientId))
+          ) ||
+          isFriendsWith(incoming().recipientId)
+        );
       allow update: if isValidId(nudgeId)
         && isVerifiedUser()
         && isValidChallengeNudge(incoming())
@@ -763,12 +866,14 @@ service cloud.firestore {
     }
 
     match /friendships/{friendshipId} {
-      allow get: if isValidId(friendshipId) && (isAdmin() || (isVerifiedUser() && request.auth.uid in existing().participants));
+      allow get: if isValidId(friendshipId) && (isAdmin() || (isVerifiedUser() && resource != null && request.auth.uid in existing().participants));
       allow list: if isAdmin() || (isVerifiedUser() && request.auth.uid in existing().participants);
       allow create: if isValidId(friendshipId)
         && isVerifiedUser()
         && isValidFriendship(incoming())
+        && friendshipId == friendshipDocId(incoming().requesterId, incoming().recipientId)
         && incoming().requesterId == request.auth.uid
+        && incoming().participants.hasAll([incoming().requesterId, incoming().recipientId])
         && incoming().status == 'pending'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -781,12 +886,17 @@ service cloud.firestore {
         && incoming().recipientId == existing().recipientId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (
+          isAdmin() ||
+          (existing().status == 'pending' && existing().recipientId == request.auth.uid && incoming().status in ['accepted', 'blocked']) ||
+          (existing().status == 'accepted' && incoming().status == 'blocked')
+        );
       allow delete: if isValidId(friendshipId) && (isAdmin() || (isVerifiedUser() && request.auth.uid in existing().participants));
     }
 
     match /groups/{groupId} {
-      allow get: if isValidId(groupId) && (isAdmin() || (isVerifiedUser() && request.auth.uid in existing().memberIds));
+      allow get: if isValidId(groupId) && (isAdmin() || (isVerifiedUser() && resource != null && request.auth.uid in existing().memberIds));
       allow list: if isAdmin() || (isVerifiedUser() && request.auth.uid in existing().memberIds);
       allow create: if isValidId(groupId)
         && isVerifiedUser()
@@ -824,6 +934,7 @@ service cloud.firestore {
           && request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds
           && incoming().authorId == existing().authorId
           && incoming().createdAt == existing().createdAt
+          && incoming().cheersCount == existing().cheersCount + 1
           && incoming().diff(existing()).affectedKeys().hasOnly(['cheersCount']);
         allow delete: if isValidId(postId) && (existing().authorId == request.auth.uid || isAdmin());
       }
@@ -845,7 +956,14 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
-          (incoming().verified == existing().verified && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']) && incoming().memberCount <= existing().memberCount + 1)
+          (
+            existing().verified == true
+            && incoming().verified == existing().verified
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+            && incoming().memberCount == existing().memberCount + 1
+            && (!('collegeId' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.collegeId != collegeId)
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.collegeId == collegeId
+          )
         );
       allow delete: if isAdmin();
 
@@ -886,7 +1004,15 @@ service cloud.firestore {
           && (
             isAdmin() ||
             isApprovedOrganiser(collegeId) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['rsvpUserIds'])
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['rsvpUserIds'])
+              && ('rsvpUserIds' in incoming())
+              && (
+                (!('rsvpUserIds' in existing()) && incoming().rsvpUserIds.size() == 1 && request.auth.uid in incoming().rsvpUserIds) ||
+                (('rsvpUserIds' in existing()) && !(request.auth.uid in existing().rsvpUserIds) && request.auth.uid in incoming().rsvpUserIds && incoming().rsvpUserIds.size() == existing().rsvpUserIds.size() + 1 && incoming().rsvpUserIds.hasAll(existing().rsvpUserIds)) ||
+                (('rsvpUserIds' in existing()) && request.auth.uid in existing().rsvpUserIds && !(request.auth.uid in incoming().rsvpUserIds) && incoming().rsvpUserIds.size() == existing().rsvpUserIds.size() - 1 && existing().rsvpUserIds.hasAll(incoming().rsvpUserIds))
+              )
+            )
           );
         allow delete: if isAdmin() || isApprovedOrganiser(collegeId);
       }
@@ -923,14 +1049,20 @@ service cloud.firestore {
         allow create: if isValidId(entryId)
           && isVerifiedUser()
           && isValidCompetitionEntry(incoming())
+          && entryId == request.auth.uid
           && incoming().participantId == request.auth.uid
           && exists(/databases/$(database)/documents/competitions/$(compId))
+          && get(/databases/$(database)/documents/competitions/$(compId)).data.status != 'completed'
+          && incoming().score <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.xp
           && incoming().updatedAt == request.time;
         allow update: if isValidId(entryId)
           && isVerifiedUser()
           && isValidCompetitionEntry(incoming())
+          && entryId == request.auth.uid
           && existing().participantId == request.auth.uid
           && incoming().participantId == existing().participantId
+          && get(/databases/$(database)/documents/competitions/$(compId)).data.status != 'completed'
+          && incoming().score <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.xp
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['score', 'teamName', 'updatedAt']);
         allow delete: if isAdmin() || (isVerifiedUser() && existing().participantId == request.auth.uid);
@@ -938,12 +1070,13 @@ service cloud.firestore {
     }
 
     match /verificationSubmissions/{subId} {
-      allow get: if isValidId(subId) && (isAdmin() || (isVerifiedUser() && (existing().userId == request.auth.uid || (('verifierId' in existing()) && existing().verifierId == request.auth.uid))));
+      allow get: if isValidId(subId) && (isAdmin() || (isVerifiedUser() && resource != null && (existing().userId == request.auth.uid || (('verifierId' in existing()) && existing().verifierId == request.auth.uid))));
       allow list: if isAdmin() || (isVerifiedUser() && (existing().userId == request.auth.uid || (('verifierId' in existing()) && existing().verifierId == request.auth.uid)));
       allow create: if isValidId(subId)
         && isVerifiedUser()
         && isValidVerificationSubmission(incoming())
         && incoming().userId == request.auth.uid
+        && (!('verifierId' in incoming()) || incoming().verifierId != request.auth.uid)
         && incoming().status == 'pending'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -963,7 +1096,7 @@ service cloud.firestore {
     }
 
     match /supportTickets/{ticketId} {
-      allow get: if isValidId(ticketId) && (isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid));
+      allow get: if isValidId(ticketId) && (isAdmin() || (isVerifiedUser() && resource != null && existing().userId == request.auth.uid));
       allow list: if isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid);
       allow create: if isValidId(ticketId)
         && isVerifiedUser()
@@ -983,7 +1116,7 @@ service cloud.firestore {
     }
 
     match /reports/{reportId} {
-      allow get: if isValidId(reportId) && (isAdmin() || (isVerifiedUser() && existing().reporterId == request.auth.uid));
+      allow get: if isValidId(reportId) && (isAdmin() || (isVerifiedUser() && resource != null && existing().reporterId == request.auth.uid));
       allow list: if isAdmin() || (isVerifiedUser() && existing().reporterId == request.auth.uid);
       allow create: if isValidId(reportId)
         && isVerifiedUser()
@@ -1017,13 +1150,23 @@ service cloud.firestore {
     }
 
     match /redemptions/{redemptionId} {
-      allow get: if isValidId(redemptionId) && (isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid));
+      allow get: if isValidId(redemptionId) && (isAdmin() || (isVerifiedUser() && ((resource == null && redemptionId.matches('^rd_' + request.auth.uid + '_.*')) || (resource != null && existing().userId == request.auth.uid))));
       allow list: if isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid);
       allow create: if isValidId(redemptionId)
         && isVerifiedUser()
         && isValidRedemption(incoming())
+        && redemptionId == 'rd_' + request.auth.uid + '_' + incoming().rewardId
         && incoming().userId == request.auth.uid
-        && incoming().fulfilmentStatus in ['unlocked', 'claimed', 'pending_verification']
+        && exists(/databases/$(database)/documents/rewards/$(incoming().rewardId))
+        && get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.active == true
+        && incoming().costCoins == get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.costCoins
+        && (get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.type != 'sponsored_reward' || get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.fulfilmentConfirmed == true)
+        && (
+          (get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.type == 'sponsored_reward' && incoming().fulfilmentStatus == 'pending_verification') ||
+          (get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.type != 'sponsored_reward' && incoming().fulfilmentStatus == 'unlocked')
+        )
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.coins >= incoming().costCoins
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.coins == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.coins - incoming().costCoins
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(redemptionId)
@@ -1038,7 +1181,7 @@ service cloud.firestore {
     }
 
     match /notifications/{notifId} {
-      allow get: if isValidId(notifId) && (isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid));
+      allow get: if isValidId(notifId) && (isAdmin() || (isVerifiedUser() && resource != null && existing().userId == request.auth.uid));
       allow list: if isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid);
       allow create: if isValidId(notifId)
         && isVerifiedUser()

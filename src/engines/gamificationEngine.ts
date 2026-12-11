@@ -1,15 +1,12 @@
 import {
   doc,
-  getDoc,
-  increment,
+  runTransaction,
   serverTimestamp,
-  setDoc,
-  updateDoc,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { HabitDifficulty, XpLedgerEntry } from '../types/platform';
 
-// GAM-03 & Rule #7: Transparent Level Progression Rules
+// Transparent Level Progression Rules
 export const DAILY_XP_CAP = 300;
 export const XP_PER_LEVEL = 150;
 
@@ -45,8 +42,8 @@ export function getDailyXpEarned(ledger: XpLedgerEntry[], dateKey: string): numb
     .reduce((sum, entry) => sum + entry.xpDelta, 0);
 }
 
-// Engine 4 (GAM-17, GAM-18, Rules #4 & #13):
-// Deterministic idempotent XP award: one activity = one ledger record = one XP award.
+// Deterministic atomic idempotent XP award:
+// Reads ledger + user doc and commits xpLedger + user balance updates in a single Firestore transaction.
 export async function awardActivityXpOnce(params: {
   uid: string;
   sourceType: XpLedgerEntry['sourceType'];
@@ -58,7 +55,16 @@ export async function awardActivityXpOnce(params: {
   currentXp: number;
   currentCoins: number;
   dailyXpUsed: number;
-}): Promise<{ awarded: boolean; xpDelta: number; coinsDelta: number }> {
+}): Promise<{
+  awarded: boolean;
+  xpDelta: number;
+  coinsDelta: number;
+  nextXp?: number;
+  nextWeeklyXp?: number;
+  nextMonthlyXp?: number;
+  nextCoins?: number;
+  nextLevel?: number;
+}> {
   const {
     uid,
     sourceType,
@@ -67,52 +73,83 @@ export async function awardActivityXpOnce(params: {
     rawCoins,
     reason,
     dateKey,
-    currentXp,
     dailyXpUsed,
   } = params;
 
   const safeId = `${uid}_${sourceType}_${sourceId}`.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
   const ledgerRef = doc(db, 'xpLedger', safeId);
+  const userRef = doc(db, 'users', uid);
 
   try {
-    const existingSnap = await getDoc(ledgerRef);
-    if (existingSnap.exists()) {
-      // Rule #4 & #13: Already awarded — never award duplicate XP
-      return { awarded: false, xpDelta: 0, coinsDelta: 0 };
-    }
+    return await runTransaction(db, async (tx) => {
+      const [existingSnap, userSnap] = await Promise.all([
+        tx.get(ledgerRef),
+        tx.get(userRef),
+      ]);
 
-    const remainingDailyCap = Math.max(0, DAILY_XP_CAP - dailyXpUsed);
-    const xpDelta = Math.min(rawXp, remainingDailyCap);
-    const coinsDelta = xpDelta > 0 ? rawCoins : 0;
+      if (existingSnap.exists()) {
+        return { awarded: false, xpDelta: 0, coinsDelta: 0 };
+      }
+      if (!userSnap.exists()) {
+        throw new Error('User profile does not exist.');
+      }
 
-    if (xpDelta === 0 && coinsDelta === 0) {
-      return { awarded: false, xpDelta: 0, coinsDelta: 0 };
-    }
+      const remainingDailyCap = Math.max(0, DAILY_XP_CAP - Math.max(0, dailyXpUsed));
+      const xpDelta = Math.min(Math.max(0, rawXp), remainingDailyCap);
+      const coinsDelta = xpDelta > 0 ? Math.max(0, rawCoins) : 0;
 
-    await setDoc(ledgerRef, {
-      ownerId: uid,
-      sourceType,
-      sourceId: sourceId.slice(0, 140),
-      xpDelta,
-      coinsDelta,
-      reason: reason.slice(0, 180),
-      dateKey,
-      createdAt: serverTimestamp(),
+      if (xpDelta === 0 && coinsDelta === 0) {
+        return { awarded: false, xpDelta: 0, coinsDelta: 0 };
+      }
+
+      const uData = userSnap.data() as Record<string, unknown>;
+      const baseXp = typeof uData.xp === 'number' && Number.isFinite(uData.xp) ? uData.xp : 0;
+      const baseWeeklyXp =
+        typeof uData.weeklyXp === 'number' && Number.isFinite(uData.weeklyXp) ? uData.weeklyXp : 0;
+      const baseMonthlyXp =
+        typeof uData.monthlyXp === 'number' && Number.isFinite(uData.monthlyXp)
+          ? uData.monthlyXp
+          : 0;
+      const baseCoins =
+        typeof uData.coins === 'number' && Number.isFinite(uData.coins) ? uData.coins : 0;
+
+      const nextXp = baseXp + xpDelta;
+      const nextWeeklyXp = baseWeeklyXp + xpDelta;
+      const nextMonthlyXp = baseMonthlyXp + xpDelta;
+      const nextCoins = baseCoins + coinsDelta;
+      const nextLevel = computeLevelFromXp(nextXp);
+
+      tx.set(ledgerRef, {
+        ownerId: uid,
+        sourceType,
+        sourceId: sourceId.slice(0, 140),
+        xpDelta,
+        coinsDelta,
+        reason: reason.slice(0, 180),
+        dateKey,
+        createdAt: serverTimestamp(),
+      });
+
+      tx.update(userRef, {
+        xp: nextXp,
+        weeklyXp: nextWeeklyXp,
+        monthlyXp: nextMonthlyXp,
+        coins: nextCoins,
+        level: nextLevel,
+        updatedAt: serverTimestamp(),
+      });
+
+      return {
+        awarded: true,
+        xpDelta,
+        coinsDelta,
+        nextXp,
+        nextWeeklyXp,
+        nextMonthlyXp,
+        nextCoins,
+        nextLevel,
+      };
     });
-
-    const nextXp = currentXp + xpDelta;
-    const nextLevel = computeLevelFromXp(nextXp);
-
-    await updateDoc(doc(db, 'users', uid), {
-      xp: increment(xpDelta),
-      weeklyXp: increment(xpDelta),
-      monthlyXp: increment(xpDelta),
-      coins: increment(coinsDelta),
-      level: nextLevel,
-      updatedAt: serverTimestamp(),
-    });
-
-    return { awarded: true, xpDelta, coinsDelta };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `xpLedger/${safeId}`);
   }

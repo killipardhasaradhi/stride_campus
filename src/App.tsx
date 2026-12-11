@@ -22,10 +22,12 @@ import {
   limit,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   BarChart3,
@@ -302,11 +304,21 @@ export default function App() {
     };
   }, []);
 
-  // Apply Accessibility & Theme Classes (ACC-14)
+  // Apply Accessibility & Theme Classes (dark-first default unless explicitly switched to light)
   useEffect(() => {
     const acc = privateInfo?.accessibility;
     const root = document.documentElement;
-    if (acc?.darkMode) {
+    let isDark = true;
+    try {
+      const savedTheme = localStorage.getItem('stridecampus_theme');
+      if (savedTheme === 'light') isDark = false;
+      else if (savedTheme === 'dark') isDark = true;
+      else if (typeof acc?.darkMode === 'boolean') isDark = acc.darkMode;
+    } catch {
+      if (typeof acc?.darkMode === 'boolean') isDark = acc.darkMode;
+    }
+
+    if (isDark) {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
@@ -382,7 +394,25 @@ export default function App() {
 
         const privSnap = await getDoc(doc(db, 'users', user.uid, 'private', 'info'));
         if (privSnap.exists()) {
-          setPrivateInfo(privSnap.data() as UserPrivateInfo);
+          const privData = privSnap.data() as UserPrivateInfo;
+          let hasExplicitThemeChoice = false;
+          try {
+            hasExplicitThemeChoice = localStorage.getItem('stridecampus_theme') !== null;
+          } catch {
+            hasExplicitThemeChoice = false;
+          }
+          if (!hasExplicitThemeChoice) {
+            setPrivateInfo({
+              ...privData,
+              accessibility: {
+                largeText: Boolean(privData.accessibility?.largeText),
+                highContrast: Boolean(privData.accessibility?.highContrast),
+                darkMode: true,
+              },
+            });
+          } else {
+            setPrivateInfo(privData);
+          }
         }
 
         const adminFlag = Boolean(
@@ -684,20 +714,18 @@ export default function App() {
             }
           }
           if (!resolvedCh && targetJoinCode) {
-            const codeSnap = await getDocs(
-              query(collection(db, 'challenges'), where('inviteCode', '==', targetJoinCode), limit(1))
-            );
-            if (!codeSnap.empty) {
-              const d = codeSnap.docs[0];
-              resolvedCh = { id: d.id, ...(d.data() as Omit<ChallengeItem, 'id'>) };
-            } else {
-              const fallbackSnap = await getDoc(doc(db, 'challenges', targetJoinCode));
-              if (fallbackSnap.exists()) {
-                resolvedCh = {
-                  id: fallbackSnap.id,
-                  ...(fallbackSnap.data() as Omit<ChallengeItem, 'id'>),
-                };
-              }
+            const normalizedCode = targetJoinCode.trim().toUpperCase();
+            const codeDoc = await getDoc(doc(db, 'challengeCodes', normalizedCode));
+            const mappedChallengeId = codeDoc.exists()
+              ? (codeDoc.data() as { challengeId?: string }).challengeId
+              : undefined;
+            const lookupId = mappedChallengeId || targetJoinCode;
+            const chSnap = await getDoc(doc(db, 'challenges', lookupId));
+            if (chSnap.exists()) {
+              resolvedCh = {
+                id: chSnap.id,
+                ...(chSnap.data() as Omit<ChallengeItem, 'id'>),
+              };
             }
           }
           if (resolvedCh) {
@@ -936,7 +964,14 @@ export default function App() {
         uid,
         email: firebaseUser.email || '',
         accountStatus: 'active',
-        accessibility: { largeText: false, highContrast: false, darkMode: false },
+        accessibility: {
+          largeText: false,
+          highContrast: false,
+          darkMode:
+            typeof window !== 'undefined'
+              ? window.localStorage.getItem('stridecampus_theme') !== 'light'
+              : true,
+        },
         notificationPrefs: {
           habitReminders: true,
           taskDeadlines: true,
@@ -1213,9 +1248,11 @@ export default function App() {
             p
               ? {
                   ...p,
-                  xp: p.xp + res.xpDelta,
-                  coins: p.coins + res.coinsDelta,
-                  level: Math.floor((p.xp + res.xpDelta) / 150) + 1,
+                  xp: res.nextXp ?? p.xp + res.xpDelta,
+                  weeklyXp: res.nextWeeklyXp ?? (p.weeklyXp || 0) + res.xpDelta,
+                  monthlyXp: res.nextMonthlyXp ?? (p.monthlyXp || 0) + res.xpDelta,
+                  coins: res.nextCoins ?? p.coins + res.coinsDelta,
+                  level: res.nextLevel ?? Math.floor((p.xp + res.xpDelta) / 150) + 1,
                 }
               : p
           );
@@ -1550,38 +1587,48 @@ export default function App() {
         return true;
       }
 
+      const ref = doc(db, 'checkins', checkinId);
+      let existingSnap;
       try {
-        const ref = doc(db, 'checkins', checkinId);
-        const existingSnap = await getDoc(ref);
-        let updatedRecord: CheckInRecord;
+        existingSnap = await getDoc(ref);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, `checkins/${checkinId}`);
+      }
 
-        if (existingSnap.exists()) {
-          const prev = existingSnap.data() as CheckInRecord;
-          const editEntry: CheckInEditRecord = {
-            editedAt: new Date().toISOString(),
-            prevValue: prev.value,
-            newValue: value,
-            prevStatus: prev.status,
-            newStatus: status,
-          };
-          const nextEditHistory = [...(prev.editHistory || []), editEntry].slice(-20);
+      let updatedRecord: CheckInRecord;
 
+      if (existingSnap.exists()) {
+        const prev = existingSnap.data() as CheckInRecord;
+        const editEntry: CheckInEditRecord = {
+          editedAt: new Date().toISOString(),
+          prevValue: prev.value,
+          newValue: value,
+          prevStatus: prev.status,
+          newStatus: status,
+        };
+        const nextEditHistory = [...(prev.editHistory || []), editEntry].slice(-20);
+
+        try {
           await updateDoc(ref, {
             status,
             value,
-            xpAwarded: prev.xpAwarded,
+            xpAwarded: typeof prev.xpAwarded === 'number' ? prev.xpAwarded : 0,
             editHistory: nextEditHistory,
             updatedAt: serverTimestamp(),
           });
-          updatedRecord = {
-            ...prev,
-            id: checkinId,
-            status,
-            value,
-            editHistory: nextEditHistory,
-          };
-          showToast(`Updated check-in for ${habit.title} (edit recorded in history).`);
-        } else {
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `checkins/${checkinId}`);
+        }
+        updatedRecord = {
+          ...prev,
+          id: checkinId,
+          status,
+          value,
+          editHistory: nextEditHistory,
+        };
+        showToast(`Updated check-in for ${habit.title} (edit recorded in history).`);
+      } else {
+        try {
           await setDoc(ref, {
             ownerId: profile.uid,
             habitId: habit.id,
@@ -1594,145 +1641,158 @@ export default function App() {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, `checkins/${checkinId}`);
+        }
 
-          let awardedXp = 0;
-          if (status === 'completed' || status === 'partial') {
-            const today = todayDateKey();
-            const dailyUsed = getDailyXpEarned(xpLedger, today);
-            const rawXp = getHabitXpValue(habit.difficulty, status === 'partial');
-            const rawCoins = status === 'completed' ? 8 : 4;
+        let awardedXp = 0;
+        if (status === 'completed' || status === 'partial') {
+          const today = todayDateKey();
+          const dailyUsed = getDailyXpEarned(xpLedger, today);
+          const rawXp = getHabitXpValue(habit.difficulty, status === 'partial');
+          const rawCoins = status === 'completed' ? 8 : 4;
 
-            const xpRes = await awardActivityXpOnce({
-              uid: profile.uid,
-              sourceType: 'habit_checkin',
-              sourceId: checkinId,
-              rawXp,
-              rawCoins,
-              reason: `${habit.title} (${value} ${habit.unit})`,
-              dateKey: today,
-              currentXp: profile.xp,
-              currentCoins: profile.coins,
-              dailyXpUsed: dailyUsed,
-            });
-            if (xpRes.awarded) {
-              awardedXp = xpRes.xpDelta;
+          const xpRes = await awardActivityXpOnce({
+            uid: profile.uid,
+            sourceType: 'habit_checkin',
+            sourceId: checkinId,
+            rawXp,
+            rawCoins,
+            reason: `${habit.title} (${value} ${habit.unit})`,
+            dateKey: today,
+            currentXp: profile.xp || 0,
+            currentCoins: profile.coins || 0,
+            dailyXpUsed: dailyUsed,
+          });
+          if (xpRes.awarded) {
+            awardedXp = xpRes.xpDelta;
+            try {
               await updateDoc(ref, {
                 xpAwarded: awardedXp,
                 updatedAt: serverTimestamp(),
               });
-              setProfile((p) =>
-                p
-                  ? {
-                      ...p,
-                      xp: p.xp + xpRes.xpDelta,
-                      coins: p.coins + xpRes.coinsDelta,
-                      level: Math.floor((p.xp + xpRes.xpDelta) / 150) + 1,
-                    }
-                  : p
-              );
-              setXpLedger((prev) => [
-                {
-                  id: sanitizeId(`${profile.uid}_habit_checkin_${checkinId}`),
-                  ownerId: profile.uid,
-                  sourceType: 'habit_checkin',
-                  sourceId: checkinId,
-                  xpDelta: xpRes.xpDelta,
-                  coinsDelta: xpRes.coinsDelta,
-                  reason: `${habit.title} (${value} ${habit.unit})`,
-                  dateKey: today,
-                },
-                ...prev,
-              ]);
-              setLastXpGain({
-                id: Date.now(),
-                xp: xpRes.xpDelta,
-                coins: xpRes.coinsDelta,
-                label: habit.title,
-              });
-              showToast(`${habit.title} logged · +${xpRes.xpDelta} XP & +${xpRes.coinsDelta} coins`);
-            } else {
-              showToast(`${habit.title} logged (daily XP cap ${DAILY_XP_CAP} reached).`);
+            } catch (err) {
+              handleFirestoreError(err, OperationType.UPDATE, `checkins/${checkinId}`);
             }
-          } else if (status === 'rest') {
-            showToast(`Planned rest day recorded for ${habit.title}. Streak protected.`);
+            setProfile((p) =>
+              p
+                ? {
+                    ...p,
+                    xp: xpRes.nextXp ?? (p.xp || 0) + xpRes.xpDelta,
+                    weeklyXp: xpRes.nextWeeklyXp ?? (p.weeklyXp || 0) + xpRes.xpDelta,
+                    monthlyXp: xpRes.nextMonthlyXp ?? (p.monthlyXp || 0) + xpRes.xpDelta,
+                    coins: xpRes.nextCoins ?? (p.coins || 0) + xpRes.coinsDelta,
+                    level: xpRes.nextLevel ?? Math.floor(((p.xp || 0) + xpRes.xpDelta) / 150) + 1,
+                  }
+                : p
+            );
+            setXpLedger((prev) => [
+              {
+                id: sanitizeId(`${profile.uid}_habit_checkin_${checkinId}`),
+                ownerId: profile.uid,
+                sourceType: 'habit_checkin',
+                sourceId: checkinId,
+                xpDelta: xpRes.xpDelta,
+                coinsDelta: xpRes.coinsDelta,
+                reason: `${habit.title} (${value} ${habit.unit})`,
+                dateKey: today,
+              },
+              ...prev,
+            ]);
+            setLastXpGain({
+              id: Date.now(),
+              xp: xpRes.xpDelta,
+              coins: xpRes.coinsDelta,
+              label: habit.title,
+            });
+            showToast(`${habit.title} logged · +${xpRes.xpDelta} XP & +${xpRes.coinsDelta} coins`);
+          } else {
+            showToast(`${habit.title} logged (daily XP cap ${DAILY_XP_CAP} reached).`);
           }
-
-          updatedRecord = {
-            id: checkinId,
-            ownerId: profile.uid,
-            habitId: habit.id,
-            dateKey,
-            status,
-            value,
-            unit: habit.unit,
-            source,
-            xpAwarded: awardedXp,
-          };
+        } else if (status === 'rest') {
+          showToast(`Planned rest day recorded for ${habit.title}. Streak protected.`);
         }
 
-        const nextCheckins = [
-          ...checkins.filter((c) => c.id !== checkinId),
-          updatedRecord,
-        ];
-        setCheckins(nextCheckins);
+        updatedRecord = {
+          id: checkinId,
+          ownerId: profile.uid,
+          habitId: habit.id,
+          dateKey,
+          status,
+          value,
+          unit: habit.unit,
+          source,
+          xpAwarded: awardedXp,
+        };
+      }
 
-        // Rule #11: Recompute streaks protecting rest and unscheduled days
-        const habitCheckins = nextCheckins.filter((c) => c.habitId === habit.id);
-        const { currentStreak, bestStreak } = calculateHabitStreaks(habit, habitCheckins);
+      const nextCheckins = [
+        ...checkins.filter((c) => c.id !== checkinId),
+        updatedRecord,
+      ];
+      setCheckins(nextCheckins);
+
+      // Rule #11: Recompute streaks protecting rest and unscheduled days
+      const habitCheckins = nextCheckins.filter((c) => c.habitId === habit.id);
+      const { currentStreak, bestStreak } = calculateHabitStreaks(habit, habitCheckins);
+      try {
         await updateDoc(doc(db, 'habits', habit.id), {
           currentStreak,
           bestStreak,
           updatedAt: serverTimestamp(),
         });
-        setHabits((prev) =>
-          prev.map((h) => (h.id === habit.id ? { ...h, currentStreak, bestStreak } : h))
-        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `habits/${habit.id}`);
+      }
+      setHabits((prev) =>
+        prev.map((h) => (h.id === habit.id ? { ...h, currentStreak, bestStreak } : h))
+      );
 
-        let updatedProfile = profile;
-        if (bestStreak > (profile.streakBest || 0)) {
+      let updatedProfile = profile;
+      if (bestStreak > (profile.streakBest || 0)) {
+        try {
           await updateDoc(doc(db, 'users', profile.uid), {
             streakBest: bestStreak,
             updatedAt: serverTimestamp(),
           });
-          updatedProfile = { ...profile, streakBest: bestStreak };
-          setProfile(updatedProfile);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
         }
-
-        if (
-          (status === 'completed' || status === 'partial') &&
-          [7, 14, 21, 30, 50, 100].includes(currentStreak) &&
-          currentStreak > (habit.currentStreak || 0)
-        ) {
-          setShareStoryPayload({
-            kind: 'streak',
-            title: `${currentStreak}-Day ${habit.title} Streak`,
-            subtitle: 'Habit Milestone Unlocked',
-            statLabel: 'CONSISTENT DAYS',
-            statValue: `${currentStreak} DAYS`,
-            footerLabel: 'Keep building daily habits on StrideCampus',
-            displayName: updatedProfile.displayName,
-            username: updatedProfile.username,
-            collegeName: updatedProfile.collegeName,
-            avatarId: updatedProfile.avatarId,
-            photoDataUrl: updatedProfile.photoDataUrl,
-            level: updatedProfile.level,
-            xp: updatedProfile.xp,
-            inviteUrl: typeof window !== 'undefined' ? window.location.origin : '',
-          });
-        }
-
-        await evaluateBadges(
-          updatedProfile,
-          nextCheckins,
-          tasks,
-          participations,
-          source === 'routine'
-        );
-        return true;
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `checkins/${checkinId}`);
-        return false;
+        updatedProfile = { ...profile, streakBest: bestStreak };
+        setProfile(updatedProfile);
       }
+
+      if (
+        (status === 'completed' || status === 'partial') &&
+        [7, 14, 21, 30, 50, 100].includes(currentStreak) &&
+        currentStreak > (habit.currentStreak || 0)
+      ) {
+        setShareStoryPayload({
+          kind: 'streak',
+          title: `${currentStreak}-Day ${habit.title} Streak`,
+          subtitle: 'Habit Milestone Unlocked',
+          statLabel: 'CONSISTENT DAYS',
+          statValue: `${currentStreak} DAYS`,
+          footerLabel: 'Keep building daily habits on StrideCampus',
+          displayName: updatedProfile.displayName,
+          username: updatedProfile.username,
+          collegeName: updatedProfile.collegeName,
+          avatarId: updatedProfile.avatarId,
+          photoDataUrl: updatedProfile.photoDataUrl,
+          level: updatedProfile.level,
+          xp: updatedProfile.xp,
+          inviteUrl: typeof window !== 'undefined' ? window.location.origin : '',
+        });
+      }
+
+      await evaluateBadges(
+        updatedProfile,
+        nextCheckins,
+        tasks,
+        participations,
+        source === 'routine'
+      );
+      return true;
     },
     [profile, xpLedger, checkins, tasks, participations, evaluateBadges, showToast]
   );
@@ -1770,23 +1830,46 @@ export default function App() {
   const handleSyncOfflineQueue = async () => {
     if (!navigator.onLine || offlineQueue.length === 0) return;
     const syncedIds: string[] = [];
-    for (const draft of offlineQueue) {
-      const habit = habits.find((h) => h.id === draft.habitId);
-      if (!habit) {
-        syncedIds.push(draft.id);
-        continue;
+    let failedCount = 0;
+    try {
+      for (const draft of offlineQueue) {
+        const habit = habits.find((h) => h.id === draft.habitId);
+        if (!habit) {
+          syncedIds.push(draft.id);
+          continue;
+        }
+        try {
+          const ok = await performHabitCheckIn(
+            habit,
+            draft.value,
+            draft.dateKey,
+            draft.status === 'rest',
+            'offline_sync'
+          );
+          if (ok) {
+            syncedIds.push(draft.id);
+          } else {
+            failedCount += 1;
+          }
+        } catch {
+          failedCount += 1;
+        }
       }
-      const ok = await performHabitCheckIn(
-        habit,
-        draft.value,
-        draft.dateKey,
-        draft.status === 'rest',
-        'offline_sync'
-      );
-      if (ok) syncedIds.push(draft.id);
+      if (syncedIds.length > 0 && failedCount === 0) {
+        showToast(`Synchronised ${syncedIds.length} offline check-in(s) safely.`);
+      } else if (syncedIds.length > 0 && failedCount > 0) {
+        showToast(
+          `Synchronised ${syncedIds.length} offline check-in(s); ${failedCount} remain queued.`,
+          'error'
+        );
+      } else if (failedCount > 0) {
+        showToast('Unable to synchronise offline check-ins. Will retry when ready.', 'error');
+      }
+    } finally {
+      if (syncedIds.length > 0) {
+        setOfflineQueue(clearOfflineQueueIds(syncedIds));
+      }
     }
-    setOfflineQueue(clearOfflineQueueIds(syncedIds));
-    showToast(`Synchronised ${syncedIds.length} offline check-in(s) safely.`);
   };
 
   // --- Engine 3: Challenges & Verification (CHL-01..22, VER-01..11) ---
@@ -1838,11 +1921,20 @@ export default function App() {
     };
 
     try {
-      await setDoc(doc(db, 'challenges', id), {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'challenges', id), {
         ...docBody,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      if (inviteCode) {
+        batch.set(doc(db, 'challengeCodes', inviteCode), {
+          challengeId: id,
+          creatorId: profile.uid,
+          createdAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
       setChallenges((prev) => [{ id, ...docBody }, ...prev]);
       showToast('Challenge published.');
     } catch (err) {
@@ -1853,26 +1945,55 @@ export default function App() {
   const handleJoinChallenge = async (ch: ChallengeItem) => {
     if (!profile) return;
     const partId = sanitizeId(`${ch.id}_${profile.uid}`);
+    const chRef = doc(db, 'challenges', ch.id);
+    const partRef = doc(db, 'challengeParticipants', partId);
+
     try {
-      const existingSnap = await getDoc(doc(db, 'challengeParticipants', partId));
-      if (existingSnap.exists()) {
-        showToast('You have already joined this challenge.');
+      const outcome = await runTransaction(db, async (tx) => {
+        const [partSnap, chSnap] = await Promise.all([tx.get(partRef), tx.get(chRef)]);
+        if (partSnap.exists()) {
+          return { joined: false as const, reason: 'already_joined' as const };
+        }
+        if (!chSnap.exists()) {
+          return { joined: false as const, reason: 'not_found' as const };
+        }
+        const chData = chSnap.data() as ChallengeItem;
+        if (chData.status === 'flagged') {
+          return { joined: false as const, reason: 'flagged' as const };
+        }
+        const currentCount = Number(chData.participantCount || 0);
+        const maxParticipants = Number(chData.maxParticipants || 10000);
+        if (currentCount >= maxParticipants) {
+          return { joined: false as const, reason: 'full' as const };
+        }
+
+        tx.set(partRef, {
+          challengeId: ch.id,
+          userId: profile.uid,
+          displayName: profile.displayName,
+          username: profile.username,
+          progressValue: 0,
+          completed: false,
+          joinedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(chRef, {
+          participantCount: currentCount + 1,
+          updatedAt: serverTimestamp(),
+        });
+        return { joined: true as const, nextCount: currentCount + 1 };
+      });
+
+      if (!outcome.joined) {
+        if (outcome.reason === 'already_joined') {
+          showToast('You have already joined this challenge.');
+        } else if (outcome.reason === 'full') {
+          showToast('This challenge has reached its participant limit.', 'error');
+        } else {
+          showToast('This challenge is currently unavailable.', 'error');
+        }
         return;
       }
-      await setDoc(doc(db, 'challengeParticipants', partId), {
-        challengeId: ch.id,
-        userId: profile.uid,
-        displayName: profile.displayName,
-        username: profile.username,
-        progressValue: 0,
-        completed: false,
-        joinedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      await updateDoc(doc(db, 'challenges', ch.id), {
-        participantCount: increment(1),
-        updatedAt: serverTimestamp(),
-      });
 
       const nextParts: ChallengeParticipant[] = [
         ...participations,
@@ -1888,7 +2009,7 @@ export default function App() {
       ];
       setParticipations(nextParts);
       setChallenges((prev) =>
-        prev.map((c) => (c.id === ch.id ? { ...c, participantCount: c.participantCount + 1 } : c))
+        prev.map((c) => (c.id === ch.id ? { ...c, participantCount: outcome.nextCount } : c))
       );
       showToast(`Joined "${ch.title}".`);
       await evaluateBadges(profile, checkins, tasks, nextParts, false);
@@ -1900,19 +2021,31 @@ export default function App() {
   const handleLeaveChallenge = async (ch: ChallengeItem) => {
     if (!profile) return;
     const partId = sanitizeId(`${ch.id}_${profile.uid}`);
+    const chRef = doc(db, 'challenges', ch.id);
+    const partRef = doc(db, 'challengeParticipants', partId);
+
     try {
-      await deleteDoc(doc(db, 'challengeParticipants', partId));
-      if (ch.participantCount > 0) {
-        await updateDoc(doc(db, 'challenges', ch.id), {
-          participantCount: increment(-1),
-          updatedAt: serverTimestamp(),
-        });
-      }
+      const nextCount = await runTransaction(db, async (tx) => {
+        const [partSnap, chSnap] = await Promise.all([tx.get(partRef), tx.get(chRef)]);
+        if (!partSnap.exists()) {
+          return ch.participantCount;
+        }
+        const currentCount = chSnap.exists()
+          ? Number((chSnap.data() as ChallengeItem).participantCount || 0)
+          : ch.participantCount;
+        const updatedCount = Math.max(0, currentCount - 1);
+        tx.delete(partRef);
+        if (chSnap.exists() && currentCount > 0) {
+          tx.update(chRef, {
+            participantCount: updatedCount,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        return updatedCount;
+      });
       setParticipations((prev) => prev.filter((p) => p.id !== partId));
       setChallenges((prev) =>
-        prev.map((c) =>
-          c.id === ch.id ? { ...c, participantCount: Math.max(0, c.participantCount - 1) } : c
-        )
+        prev.map((c) => (c.id === ch.id ? { ...c, participantCount: nextCount } : c))
       );
       showToast(`Left "${ch.title}".`);
     } catch (err) {
@@ -2119,27 +2252,32 @@ export default function App() {
   };
 
   const handleJoinByInviteCode = async (code: string) => {
+    const cleaned = code.trim();
+    if (!cleaned) return;
     try {
-      const q = query(collection(db, 'challenges'), where('inviteCode', '==', code), limit(1));
-      const snap = await getDocs(q);
-      if (snap.empty) {
-        // fallback check by document id for public invite links
-        const byIdSnap = await getDoc(doc(db, 'challenges', code));
-        if (!byIdSnap.exists()) {
-          showToast('No challenge found with that invite code.', 'error');
-          return;
+      const codeKey = cleaned.toUpperCase();
+      let resolvedId: string | undefined;
+      if (/^[a-zA-Z0-9_\-]+$/.test(codeKey)) {
+        const codeDoc = await getDoc(doc(db, 'challengeCodes', codeKey));
+        if (codeDoc.exists()) {
+          resolvedId = (codeDoc.data() as { challengeId?: string }).challengeId;
         }
-        const ch = { id: byIdSnap.id, ...(byIdSnap.data() as Omit<ChallengeItem, 'id'>) };
-        setChallenges((prev) => (prev.some((c) => c.id === ch.id) ? prev : [ch, ...prev]));
-        await handleJoinChallenge(ch);
+      }
+      const lookupId = resolvedId || cleaned;
+      if (!/^[a-zA-Z0-9_\-]+$/.test(lookupId)) {
+        showToast('Invalid challenge invite code format.', 'error');
         return;
       }
-      const chDoc = snap.docs[0];
-      const ch = { id: chDoc.id, ...(chDoc.data() as Omit<ChallengeItem, 'id'>) };
+      const chSnap = await getDoc(doc(db, 'challenges', lookupId));
+      if (!chSnap.exists()) {
+        showToast('No challenge found with that invite code.', 'error');
+        return;
+      }
+      const ch = { id: chSnap.id, ...(chSnap.data() as Omit<ChallengeItem, 'id'>) };
       setChallenges((prev) => (prev.some((c) => c.id === ch.id) ? prev : [ch, ...prev]));
       await handleJoinChallenge(ch);
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'challenges');
+      handleFirestoreError(err, OperationType.GET, `challenges/${cleaned}`);
     }
   };
 
@@ -2460,19 +2598,41 @@ export default function App() {
   // --- Engine 3: Colleges, Organisers & Competitions (COM-01..14, CMP-01..16) ---
   const handleJoinCollege = async (col: CollegeItem) => {
     if (!profile) return;
+    if (profile.collegeId === col.id) {
+      showToast(`You are already a member of ${col.name}.`);
+      return;
+    }
+    const colRef = doc(db, 'colleges', col.id);
+    const userRef = doc(db, 'users', profile.uid);
     try {
-      await updateDoc(doc(db, 'colleges', col.id), {
-        memberCount: increment(1),
-        updatedAt: serverTimestamp(),
-      });
-      await updateDoc(doc(db, 'users', profile.uid), {
-        collegeId: col.id,
-        collegeName: col.name,
-        updatedAt: serverTimestamp(),
+      const nextMemberCount = await runTransaction(db, async (tx) => {
+        const [colSnap, userSnap] = await Promise.all([tx.get(colRef), tx.get(userRef)]);
+        if (!colSnap.exists()) {
+          throw new Error('College not found.');
+        }
+        const colData = colSnap.data() as CollegeItem;
+        if (!colData.verified) {
+          throw new Error('Only verified colleges can be joined.');
+        }
+        const curUser = userSnap.exists() ? (userSnap.data() as UserProfile) : profile;
+        if (curUser.collegeId === col.id) {
+          return Number(colData.memberCount || 0);
+        }
+        const updatedCount = Number(colData.memberCount || 0) + 1;
+        tx.update(colRef, {
+          memberCount: updatedCount,
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(userRef, {
+          collegeId: col.id,
+          collegeName: colData.name,
+          updatedAt: serverTimestamp(),
+        });
+        return updatedCount;
       });
       setProfile((p) => (p ? { ...p, collegeId: col.id, collegeName: col.name } : p));
       setColleges((prev) =>
-        prev.map((c) => (c.id === col.id ? { ...c, memberCount: c.memberCount + 1 } : c))
+        prev.map((c) => (c.id === col.id ? { ...c, memberCount: nextMemberCount } : c))
       );
       const annSnap = await getDocs(
         query(collection(db, 'colleges', col.id, 'announcements'), limit(30))
@@ -2745,38 +2905,90 @@ export default function App() {
     }
 
     const rdId = sanitizeId(`rd_${profile.uid}_${rw.id}`);
-    const fulfilmentStatus =
-      rw.type === 'sponsored_reward' ? 'pending_verification' : 'unlocked';
+    const rdRef = doc(db, 'redemptions', rdId);
+    const rewardRef = doc(db, 'rewards', rw.id);
+    const userRef = doc(db, 'users', profile.uid);
+    const today = todayDateKey();
 
     try {
-      const existingSnap = await getDoc(doc(db, 'redemptions', rdId));
-      if (existingSnap.exists()) {
-        showToast('Reward already redeemed.');
+      const result = await runTransaction(db, async (tx) => {
+        const [rdSnap, rewardSnap, userSnap] = await Promise.all([
+          tx.get(rdRef),
+          tx.get(rewardRef),
+          tx.get(userRef),
+        ]);
+
+        if (rdSnap.exists()) {
+          return { ok: false as const, message: 'Reward already redeemed.' };
+        }
+        if (!rewardSnap.exists()) {
+          return { ok: false as const, message: 'Reward is no longer available.' };
+        }
+        const liveRw = rewardSnap.data() as RewardItem;
+        if (!liveRw.active) {
+          return { ok: false as const, message: 'This reward is currently inactive.' };
+        }
+        if (liveRw.expiresAt && liveRw.expiresAt < today) {
+          return { ok: false as const, message: 'This reward offer has expired.' };
+        }
+        if (liveRw.type === 'sponsored_reward' && !liveRw.fulfilmentConfirmed) {
+          return {
+            ok: false as const,
+            message: 'Sponsored reward cannot be redeemed until fulfilment is confirmed.',
+          };
+        }
+        if (!userSnap.exists()) {
+          return { ok: false as const, message: 'User profile not found.' };
+        }
+
+        const userData = userSnap.data() as UserProfile;
+        const currentCoins = Number(userData.coins || 0);
+        const cost = Number(liveRw.costCoins || 0);
+        if (currentCoins < cost) {
+          return { ok: false as const, message: 'Not enough virtual coins.' };
+        }
+
+        const fulfilmentStatus: RedemptionItem['fulfilmentStatus'] =
+          liveRw.type === 'sponsored_reward' ? 'pending_verification' : 'unlocked';
+        const nextCoins = currentCoins - cost;
+        const nextUnlocked = Array.from(new Set([...(userData.unlockedItems || []), rw.id]));
+
+        tx.set(rdRef, {
+          userId: profile.uid,
+          rewardId: rw.id,
+          rewardTitle: liveRw.title,
+          costCoins: cost,
+          fulfilmentStatus,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(userRef, {
+          coins: nextCoins,
+          unlockedItems: nextUnlocked,
+          updatedAt: serverTimestamp(),
+        });
+
+        return {
+          ok: true as const,
+          nextCoins,
+          nextUnlocked,
+          cost,
+          title: liveRw.title,
+          fulfilmentStatus,
+        };
+      });
+
+      if (!result.ok) {
+        showToast(result.message, 'error');
         return;
       }
-
-      await setDoc(doc(db, 'redemptions', rdId), {
-        userId: profile.uid,
-        rewardId: rw.id,
-        rewardTitle: rw.title,
-        costCoins: rw.costCoins,
-        fulfilmentStatus,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      await updateDoc(doc(db, 'users', profile.uid), {
-        coins: increment(-rw.costCoins),
-        unlockedItems: arrayUnion(rw.id),
-        updatedAt: serverTimestamp(),
-      });
 
       setProfile((p) =>
         p
           ? {
               ...p,
-              coins: p.coins - rw.costCoins,
-              unlockedItems: [...(p.unlockedItems || []), rw.id],
+              coins: result.nextCoins,
+              unlockedItems: result.nextUnlocked,
             }
           : p
       );
@@ -2785,15 +2997,15 @@ export default function App() {
           id: rdId,
           userId: profile.uid,
           rewardId: rw.id,
-          rewardTitle: rw.title,
-          costCoins: rw.costCoins,
-          fulfilmentStatus,
+          rewardTitle: result.title,
+          costCoins: result.cost,
+          fulfilmentStatus: result.fulfilmentStatus,
         },
         ...prev,
       ]);
-      showToast(`Unlocked "${rw.title}" using ${rw.costCoins} virtual coins.`);
+      showToast(`Unlocked "${result.title}" using ${result.cost} virtual coins.`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `redemptions/${rdId}`);
+      handleFirestoreError(err, OperationType.WRITE, `redemptions/${rdId}`);
     }
   };
 
@@ -2904,6 +3116,16 @@ export default function App() {
     accountStatus?: 'active' | 'deactivated';
   }) => {
     if (!profile) return;
+    if (updates.accessibility && typeof updates.accessibility.darkMode === 'boolean') {
+      try {
+        localStorage.setItem(
+          'stridecampus_theme',
+          updates.accessibility.darkMode ? 'dark' : 'light'
+        );
+      } catch {
+        // Ignore storage restrictions
+      }
+    }
     try {
       await updateDoc(doc(db, 'users', profile.uid, 'private', 'info'), {
         ...updates,
@@ -2977,6 +3199,9 @@ export default function App() {
         ...tasks.map((t) => deleteDoc(doc(db, 'tasks', t.id))),
         ...habits.map((h) => deleteDoc(doc(db, 'habits', h.id))),
         ...routines.map((r) => deleteDoc(doc(db, 'routines', r.id))),
+        ...notifications.map((n) => deleteDoc(doc(db, 'notifications', n.id))),
+        ...participations.map((p) => deleteDoc(doc(db, 'challengeParticipants', p.id))),
+        ...friendships.map((f) => deleteDoc(doc(db, 'friendships', f.id))),
         ...sessions.map((s) => deleteDoc(doc(db, 'users', profile.uid, 'sessions', s.id))),
         deleteDoc(doc(db, 'users', profile.uid, 'private', 'info')),
         deleteDoc(doc(db, 'users', profile.uid)),
@@ -3342,14 +3567,14 @@ export default function App() {
   // --- Auth Gate Render ---
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F4F5F7] dark:bg-[#0F0F0F]">
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F7F9] dark:bg-[#090B0E]">
         <div className="text-center flex flex-col items-center gap-3">
           <BrandLogo size="md" />
           <div className="space-y-0.5">
-            <p className="font-display text-base font-bold text-zinc-950 dark:text-white">
+            <p className="font-display text-base font-semibold text-zinc-950 dark:text-white">
               StrideCampus
             </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">Loading...</p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">Loading workspace...</p>
           </div>
         </div>
       </div>
@@ -3411,13 +3636,13 @@ export default function App() {
 
   if (!firebaseUser.emailVerified) {
     return (
-      <div className="min-h-screen bg-[#F4F5F7] dark:bg-[#0F0F0F] text-zinc-950 dark:text-zinc-100 flex items-center justify-center px-5 py-12">
-        <div className="max-w-md w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-7 text-center space-y-5 shadow-xs">
+      <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#090B0E] text-zinc-900 dark:text-zinc-100 flex items-center justify-center px-5 py-12">
+        <div className="max-w-md w-full bg-white dark:bg-[#11141B] border border-zinc-200 dark:border-white/[0.08] rounded-xl p-7 text-center space-y-5">
           <div className="flex justify-center">
             <BrandLogo size="lg" />
           </div>
           <div className="space-y-1.5">
-            <h1 className="font-display text-xl font-bold text-zinc-950 dark:text-white">
+            <h1 className="font-display text-lg font-semibold text-zinc-950 dark:text-white">
               Verify your email
             </h1>
             <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
@@ -3429,12 +3654,12 @@ export default function App() {
             </p>
           </div>
           {authStatus && (
-            <p className="text-xs text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 rounded-xl px-3.5 py-2.5">
+            <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3.5 py-2.5">
               {authStatus}
             </p>
           )}
           {authError && (
-            <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl px-3.5 py-2.5">
+            <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3.5 py-2.5">
               {authError}
             </p>
           )}
@@ -3455,7 +3680,7 @@ export default function App() {
                   setAuthError(formatAuthError(err));
                 }
               }}
-              className="w-full py-2.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors"
+              className="w-full min-h-[42px] py-2.5 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors"
             >
               I&apos;ve Verified — Continue
             </button>
@@ -3470,7 +3695,7 @@ export default function App() {
                   setAuthError(formatAuthError(err));
                 }
               }}
-              className="w-full py-2.5 px-5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
+              className="w-full min-h-[40px] py-2 px-5 rounded-lg border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#171B24] text-zinc-800 dark:text-zinc-200 text-xs font-medium hover:bg-zinc-50 dark:hover:bg-white/[0.06] transition-colors"
             >
               Resend Verification Email
             </button>
@@ -3532,11 +3757,11 @@ export default function App() {
 
   if (loadingWorkspace || !profile) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F4F5F7] dark:bg-[#0F0F0F]">
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F7F9] dark:bg-[#090B0E]">
         <div className="text-center flex flex-col items-center gap-3">
           <BrandLogo size="md" />
           <div className="space-y-0.5">
-            <p className="font-display text-base font-bold text-zinc-950 dark:text-white">
+            <p className="font-display text-base font-semibold text-zinc-950 dark:text-white">
               StrideCampus
             </p>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">Opening workspace...</p>
@@ -3547,13 +3772,15 @@ export default function App() {
   }
   const unreadNotifCount = notifications.filter((n) => !n.read).length;
   const todayDailyXp = getDailyXpEarned(xpLedger, todayDateKey());
-  const todayDailyXpPct = Math.min(100, Math.round((todayDailyXp / DAILY_XP_CAP) * 100));
   const levelStats = xpProgressInCurrentLevel(profile.xp);
   const levelProgressPct = levelStats.percent;
   const currentAcc: AccessibilityPrefs = privateInfo?.accessibility || {
     largeText: false,
     highContrast: false,
-    darkMode: false,
+    darkMode:
+      typeof window !== 'undefined'
+        ? window.localStorage.getItem('stridecampus_theme') !== 'light'
+        : true,
   };
   const isApprovedOrganiser = Boolean(
     (organiserRequest?.status === 'approved' &&
@@ -3767,19 +3994,21 @@ export default function App() {
   ].includes(activeTab);
 
   return (
-    <div className="min-h-screen bg-[#F4F5F7] dark:bg-[#0F0F0F] text-zinc-950 dark:text-zinc-100 flex">
-      {/* Desktop Left Sidebar (YouTube / Instagram Web Style) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 border-r border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0F0F0F] sticky top-0 h-screen">
-        <div className="h-14 px-4 flex items-center border-b border-zinc-200/80 dark:border-zinc-800 shrink-0">
+    <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#090B0E] text-zinc-900 dark:text-zinc-100 flex">
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 border-r border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1016] sticky top-0 h-screen">
+        <div className="h-14 px-4 flex items-center border-b border-zinc-200/80 dark:border-white/[0.07] shrink-0">
           <BrandLockup size="sm" />
         </div>
 
-        <nav className="flex-1 px-2.5 py-3 space-y-4 overflow-y-auto">
+        <nav aria-label="Primary navigation" className="flex-1 px-2.5 py-3 space-y-4 overflow-y-auto">
           {navGroups.map((group, groupIdx) => (
             <div
               key={group.id}
               className={
-                groupIdx > 0 ? 'pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-0.5' : 'space-y-0.5'
+                groupIdx > 0
+                  ? 'pt-3 border-t border-zinc-200/70 dark:border-white/[0.07] space-y-0.5'
+                  : 'space-y-0.5'
               }
             >
               <p className="px-3 pb-1 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
@@ -3795,22 +4024,30 @@ export default function App() {
                       key={item.id}
                       type="button"
                       onClick={() => setActiveTab(item.id)}
-                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-colors ${
+                      className={`relative w-full flex items-center justify-between gap-2.5 px-3 py-2 min-h-[38px] rounded-lg text-[13px] transition-colors ${
                         active
-                          ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-white font-semibold'
-                          : 'font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-900 hover:text-zinc-950 dark:hover:text-zinc-100'
+                          ? 'bg-blue-50/90 dark:bg-white/[0.07] text-zinc-950 dark:text-white font-semibold'
+                          : 'font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/80 dark:hover:bg-white/[0.04] hover:text-zinc-950 dark:hover:text-zinc-100'
                       }`}
                     >
-                      <span className="flex items-center gap-3 min-w-0">
+                      {active && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-blue-600 dark:bg-blue-500"
+                        />
+                      )}
+                      <span className="flex items-center gap-2.5 min-w-0">
                         <Icon
-                          className={`w-[18px] h-[18px] shrink-0 ${
-                            active ? 'text-blue-600 dark:text-blue-400' : ''
+                          className={`w-[17px] h-[17px] shrink-0 ${
+                            active
+                              ? 'text-blue-600 dark:text-blue-400'
+                              : 'text-zinc-400 dark:text-zinc-500'
                           }`}
                         />
                         <span className="truncate">{item.label}</span>
                       </span>
                       {item.badge !== undefined && (
-                        <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-red-600 text-white text-[10px] font-mono font-bold inline-flex items-center justify-center">
+                        <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-rose-600 text-white text-[10px] font-mono font-semibold inline-flex items-center justify-center tabular-nums">
                           {item.badge}
                         </span>
                       )}
@@ -3821,12 +4058,12 @@ export default function App() {
           ))}
         </nav>
 
-        {/* Bottom Profile Pill */}
-        <div className="p-3 border-t border-zinc-200/80 dark:border-zinc-800 shrink-0">
+        {/* Bottom Profile Summary */}
+        <div className="p-3 border-t border-zinc-200/80 dark:border-white/[0.07] shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('account')}
-            className="w-full p-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800/70 transition-colors text-left space-y-2"
+            className="w-full p-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition-colors text-left space-y-2"
           >
             <div className="flex items-center gap-2.5">
               <UserAvatar
@@ -3837,7 +4074,7 @@ export default function App() {
                 size="sm"
               />
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-zinc-950 dark:text-white truncate">
+                <p className="text-xs font-semibold text-zinc-950 dark:text-zinc-100 truncate">
                   {profile.displayName}
                 </p>
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums truncate">
@@ -3845,9 +4082,9 @@ export default function App() {
                 </p>
               </div>
             </div>
-            <div className="h-1 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+            <div className="h-1 rounded-full bg-zinc-200 dark:bg-white/[0.08] overflow-hidden">
               <div
-                className="h-full bg-blue-600 rounded-full transition-all duration-300"
+                className="h-full bg-blue-600 dark:bg-blue-500 rounded-full transition-all duration-300"
                 style={{ width: `${levelProgressPct}%` }}
               />
             </div>
@@ -3855,7 +4092,7 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Native Mobile "Menu" Bottom Sheet (Secondary Spaces, Permissions, Widget & Theme) */}
+      {/* Mobile "Menu" Bottom Sheet */}
       {mobileMoreOpen && (
         <div
           className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end"
@@ -3864,14 +4101,13 @@ export default function App() {
           aria-label="More app sections"
         >
           <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
             onClick={() => setMobileMoreOpen(false)}
           />
-          <div className="relative z-10 w-full bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 rounded-t-3xl px-5 pt-3 pb-7 max-h-[82vh] overflow-y-auto shadow-2xl space-y-4">
-            <div className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto" />
+          <div className="relative z-10 w-full bg-white dark:bg-[#11141B] border-t border-zinc-200 dark:border-white/[0.1] rounded-t-2xl px-5 pt-3 pb-7 pb-safe max-h-[82vh] overflow-y-auto space-y-4">
+            <div className="w-9 h-1 rounded-full bg-zinc-300 dark:bg-white/[0.18] mx-auto" />
 
-            {/* User Profile + Theme Quick Row */}
-            <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200/70 dark:border-zinc-700/60">
+            <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-50 dark:bg-[#171B24] border border-zinc-200/80 dark:border-white/[0.07]">
               <button
                 type="button"
                 onClick={() => {
@@ -3888,7 +4124,7 @@ export default function App() {
                   size="sm"
                 />
                 <div className="min-w-0">
-                  <p className="text-sm font-bold text-zinc-950 dark:text-white truncate">
+                  <p className="text-sm font-semibold text-zinc-950 dark:text-white truncate">
                     {profile.displayName}
                   </p>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums truncate">
@@ -3904,13 +4140,12 @@ export default function App() {
                   })
                 }
                 aria-label={currentAcc.darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-                className="p-2.5 min-w-[44px] min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 flex items-center justify-center shrink-0"
+                className="p-2.5 min-w-[44px] min-h-[44px] rounded-lg border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1016] text-zinc-700 dark:text-zinc-200 flex items-center justify-center shrink-0"
               >
                 {currentAcc.darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
             </div>
 
-            {/* 2-Column Clean Tile Grid */}
             <div className="grid grid-cols-2 gap-2.5">
               {(
                 [
@@ -3942,10 +4177,10 @@ export default function App() {
                       setActiveTab(item.id);
                       setMobileMoreOpen(false);
                     }}
-                    className={`flex items-center justify-between gap-2 px-3.5 py-3 min-h-[48px] rounded-2xl border text-left transition-colors ${
+                    className={`flex items-center justify-between gap-2 px-3.5 py-3 min-h-[48px] rounded-xl border text-left transition-colors ${
                       active
-                        ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 font-semibold'
-                        : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-800/40 text-zinc-800 dark:text-zinc-100 font-medium'
+                        ? 'border-blue-600 bg-blue-500/[0.1] text-blue-700 dark:text-blue-300 font-semibold'
+                        : 'border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#171B24] text-zinc-800 dark:text-zinc-100 font-medium'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0 text-xs">
@@ -3953,7 +4188,7 @@ export default function App() {
                       <span className="truncate">{item.label}</span>
                     </span>
                     {item.badge !== undefined && item.badge > 0 && (
-                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-mono font-bold inline-flex items-center justify-center shrink-0">
+                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono font-semibold inline-flex items-center justify-center shrink-0">
                         {item.badge}
                       </span>
                     )}
@@ -3967,7 +4202,7 @@ export default function App() {
                   setMobileMoreOpen(false);
                   setIsWidgetMode(true);
                 }}
-                className="flex items-center gap-2.5 px-3.5 py-3 min-h-[48px] rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-800/40 text-zinc-800 dark:text-zinc-100 text-xs font-medium text-left"
+                className="flex items-center gap-2.5 px-3.5 py-3 min-h-[48px] rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#171B24] text-zinc-800 dark:text-zinc-100 text-xs font-medium text-left"
               >
                 <Smartphone className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
                 <span className="truncate">Home Widget</span>
@@ -3979,7 +4214,7 @@ export default function App() {
                   setMobileMoreOpen(false);
                   setPermissionsWizardOpen(true);
                 }}
-                className="flex items-center gap-2.5 px-3.5 py-3 min-h-[48px] rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-800/40 text-zinc-800 dark:text-zinc-100 text-xs font-medium text-left"
+                className="flex items-center gap-2.5 px-3.5 py-3 min-h-[48px] rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#171B24] text-zinc-800 dark:text-zinc-100 text-xs font-medium text-left"
               >
                 <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span className="truncate">App Permissions</span>
@@ -3992,7 +4227,7 @@ export default function App() {
                     setActiveTab('admin');
                     setMobileMoreOpen(false);
                   }}
-                  className="col-span-2 flex items-center justify-center gap-2 px-3.5 py-3 min-h-[48px] rounded-2xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/60 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 text-xs font-semibold"
+                  className="col-span-2 flex items-center justify-center gap-2 px-3.5 py-3 min-h-[48px] rounded-xl border border-blue-500/30 bg-blue-500/[0.08] text-blue-700 dark:text-blue-300 text-xs font-semibold"
                 >
                   <ShieldCheck className="w-4 h-4 shrink-0" />
                   <span>Open Admin Console</span>
@@ -4005,41 +4240,29 @@ export default function App() {
 
       {/* Main App Viewport */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean Native-Style Top Header */}
-        <header className="h-14 bg-white dark:bg-[#0F0F0F] border-b border-zinc-200 dark:border-zinc-800 px-4 md:px-6 flex items-center justify-between gap-3 sticky top-0 z-30">
+        {/* Clean Top Header */}
+        <header className="h-14 bg-white/90 dark:bg-[#090B0E]/85 backdrop-blur-md border-b border-zinc-200/80 dark:border-white/[0.07] px-4 md:px-6 flex items-center justify-between gap-3 sticky top-0 z-30">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="lg:hidden shrink-0">
               <BrandLogo size="sm" />
             </div>
-            <h1 className="font-display text-base font-bold lg:font-semibold text-zinc-950 dark:text-white truncate">
-              {activeTitleMap[activeTab].title}
-            </h1>
+            <div className="min-w-0">
+              <h1 className="font-display text-sm sm:text-[15px] font-semibold text-zinc-950 dark:text-white truncate">
+                {activeTitleMap[activeTab].title}
+              </h1>
+              <p className="hidden xl:block text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                {activeTitleMap[activeTab].subtitle}
+              </p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 text-xs">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-xs">
             {!isOnline && (
-              <span className="hidden sm:inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium whitespace-nowrap shrink-0">
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium whitespace-nowrap shrink-0">
                 <WifiOff className="w-3.5 h-3.5" />
                 Offline
               </span>
             )}
-
-            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 tabular-nums whitespace-nowrap shrink-0">
-              <Flame className="w-3.5 h-3.5 text-orange-500" />
-              <span className="font-mono font-semibold text-zinc-950 dark:text-white">
-                {todayDailyXp}
-              </span>
-              <span className="text-zinc-500 dark:text-zinc-400">/ {DAILY_XP_CAP} XP</span>
-              <div
-                className="w-12 h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-700 overflow-hidden"
-                title={`${todayDailyXpPct}% of daily XP cap`}
-              >
-                <div
-                  className="h-full bg-blue-600 rounded-full transition-all duration-300"
-                  style={{ width: `${todayDailyXpPct}%` }}
-                />
-              </div>
-            </div>
 
             <button
               type="button"
@@ -4050,7 +4273,7 @@ export default function App() {
               }
               aria-label={currentAcc.darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
               title={currentAcc.darkMode ? 'Light mode' : 'Dark mode'}
-              className="hidden lg:inline-flex p-2 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors"
+              className="hidden lg:inline-flex w-9 h-9 rounded-lg items-center justify-center hover:bg-zinc-100 dark:hover:bg-white/[0.06] text-zinc-600 dark:text-zinc-300 transition-colors"
             >
               {currentAcc.darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -4059,11 +4282,11 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab('notifications')}
               aria-label="Open activity and notifications"
-              className="relative w-10 h-10 rounded-full flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors"
+              className="relative w-10 h-10 rounded-lg flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-white/[0.06] text-zinc-600 dark:text-zinc-300 transition-colors"
             >
               <Bell className="w-[18px] h-[18px]" />
               {unreadNotifCount + smartAlerts.length > 0 && (
-                <span className="absolute top-1.5 right-1.5 min-w-[15px] h-[15px] px-1 rounded-full bg-red-600 text-white text-[9px] font-mono font-bold flex items-center justify-center">
+                <span className="absolute top-1.5 right-1.5 min-w-[15px] h-[15px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-mono font-semibold flex items-center justify-center tabular-nums">
                   {unreadNotifCount + smartAlerts.length}
                 </span>
               )}
@@ -4073,7 +4296,7 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab('account')}
               aria-label="Account settings"
-              className="w-10 h-10 rounded-full flex items-center justify-center ring-2 ring-transparent hover:ring-zinc-200 dark:hover:ring-zinc-700 transition-all shrink-0"
+              className="w-9 h-9 rounded-full flex items-center justify-center ring-1 ring-transparent hover:ring-zinc-300 dark:hover:ring-white/[0.15] transition-all shrink-0"
             >
               <UserAvatar
                 displayName={profile.displayName}
@@ -4087,7 +4310,7 @@ export default function App() {
         </header>
 
         {!isOnline && (
-          <div className="sm:hidden bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-900/70 px-4 py-1.5 flex items-center justify-center gap-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+          <div className="sm:hidden bg-amber-500/10 border-b border-amber-500/20 px-4 py-1.5 flex items-center justify-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
             <WifiOff className="w-3 h-3" />
             Offline mode — changes sync automatically
           </div>
@@ -4095,13 +4318,13 @@ export default function App() {
 
         {/* Floating Feedback Toast */}
         {toast && (
-          <div className="fixed bottom-18 lg:bottom-5 right-4 sm:right-5 z-50 max-w-sm w-full px-4 sm:px-0 pointer-events-none">
+          <div className="fixed bottom-20 lg:bottom-5 right-4 sm:right-5 z-50 max-w-sm w-full px-4 sm:px-0 pointer-events-none">
             <div
               role="status"
-              className={`pointer-events-auto px-4 py-3 rounded-xl border shadow-lg text-xs flex items-center justify-between gap-3 ${
+              className={`pointer-events-auto px-4 py-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${
                 toast.tone === 'error'
-                  ? 'bg-red-50 dark:bg-red-950 border-red-200 dark:border-red-800 text-red-900 dark:text-red-100'
-                  : 'bg-zinc-900 dark:bg-zinc-800 border-zinc-800 dark:border-zinc-700 text-white'
+                  ? 'bg-rose-950/95 border-rose-500/40 text-rose-100'
+                  : 'bg-[#171B24] border-white/[0.12] text-zinc-100'
               }`}
             >
               <span className="leading-snug">{toast.text}</span>
@@ -4366,10 +4589,10 @@ export default function App() {
         />
       )}
 
-      {/* Mobile Bottom Navigation Bar (5 Balanced Native Tabs + Menu Sheet) */}
+      {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Quick mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-white dark:bg-[#0F0F0F] border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-around px-1"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 pb-safe bg-white/95 dark:bg-[#0D1016]/95 backdrop-blur-md border-t border-zinc-200 dark:border-white/[0.08] flex items-center justify-around px-1"
       >
         {mobileTabs.map((item) => {
           const Icon = item.icon;
@@ -4382,7 +4605,7 @@ export default function App() {
                 setActiveTab(item.id);
                 setMobileMoreOpen(false);
               }}
-              className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[48px] rounded-xl text-[11px] font-medium transition-colors ${
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[48px] rounded-lg text-[11px] font-medium transition-colors ${
                 active
                   ? 'text-blue-600 dark:text-blue-400 font-semibold'
                   : 'text-zinc-500 dark:text-zinc-400'
@@ -4397,7 +4620,7 @@ export default function App() {
           type="button"
           onClick={() => setMobileMoreOpen((v) => !v)}
           aria-expanded={mobileMoreOpen}
-          className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[48px] rounded-xl text-[11px] font-medium transition-colors ${
+          className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[48px] rounded-lg text-[11px] font-medium transition-colors ${
             mobileMoreOpen || isMoreTabActive
               ? 'text-blue-600 dark:text-blue-400 font-semibold'
               : 'text-zinc-500 dark:text-zinc-400'
