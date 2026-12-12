@@ -1,26 +1,26 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
-  User as FirebaseUser,
+  User,
   createUserWithEmailAndPassword,
   deleteUser,
   onAuthStateChanged,
+  reload,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
-  updateProfile,
+  updateProfile as updateAuthProfile,
 } from 'firebase/auth';
 import {
-  arrayUnion,
   collection,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
-  increment,
   limit,
-  orderBy,
+  onSnapshot,
   query,
   runTransaction,
   serverTimestamp,
@@ -30,45 +30,89 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  Award,
   BarChart3,
   Bell,
   Building2,
   CheckSquare,
-  Compass,
-  Flame,
-  Gift,
-  LayoutDashboard,
-  LayoutGrid,
-  Moon,
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  HelpCircle,
+  Home,
+  Info,
+  LogOut,
+  MailCheck,
   Repeat,
+  Settings,
   ShieldCheck,
   Smartphone,
-  Sun,
+  Timer,
+  Trophy,
   User as UserIcon,
   Users,
-  WifiOff,
   X,
 } from 'lucide-react';
+import { AccountNotificationsView, ThemeChoice } from './components/AccountNotificationsView';
+import { AdminModerationView } from './components/AdminModerationView';
+import { AnalyticsAiView } from './components/AnalyticsAiView';
+import { AuthOnboardingView } from './components/AuthOnboardingView';
+import { BrandLockup, BrandLogo, InitialAvatar } from './components/BrandLogo';
+import { CampusLeaguesView } from './components/CampusLeaguesView';
+import { ChallengesView } from './components/ChallengesView';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { FocusTimerModal } from './components/FocusTimerModal';
+import { AiHabitRecommendation, HabitsRoutinesView } from './components/HabitsRoutinesView';
+import { HomeWidgetView } from './components/HomeWidgetView';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { RewardsQuestsView } from './components/RewardsQuestsView';
+import { SocialGroupsView } from './components/SocialGroupsView';
+import { TasksView } from './components/TasksView';
+import { TodayView } from './components/TodayView';
+import {
+  OfflineBanner,
+  Surface,
+  btnPrimary,
+  btnSecondary,
+} from './components/ui/Primitives';
+import { CelebrationProvider, useCelebration } from './components/ui/RewardAnimations';
+import { V1AccountView, V1PrimaryTab, V1_NAV_TABS } from './config/v1Scope';
+import {
+  awardActivityXpOnce,
+  computeLevelFromXp,
+  getDailyXpEarned,
+  getHabitXpValue,
+  getTaskXpValue,
+  xpProgressInCurrentLevel,
+} from './engines/gamificationEngine';
+import {
+  calculateHabitStreaks,
+  clearOfflineQueueIds,
+  evaluateCheckInStatus,
+  getOfflineQueue,
+  isTaskOverdue,
+  saveOfflineCheckInDraft,
+  shiftDateKey,
+  todayDateKey,
+} from './engines/trackingEngine';
+import { BuiltInStoreItem, QuestDefinition } from './lib/catalog';
 import {
   ADMIN_BOOTSTRAP_EMAIL,
+  OperationType,
   auth,
   db,
   googleProvider,
   handleFirestoreError,
-  OperationType,
   testConnection,
 } from './lib/firebase';
-import { BADGE_CATALOG, QuestDefinition } from './lib/catalog';
 import {
   AccessibilityPrefs,
   AuditLogItem,
-  ChallengeCreatorRole,
-  ChallengeInviteItem,
   ChallengeItem,
-  ChallengeNudgeItem,
   ChallengeParticipant,
-  CheckInEditRecord,
   CheckInRecord,
+  CheckInStatus,
+  CoachInsight,
   CollegeAnnouncement,
   CollegeItem,
   CompetitionEntryItem,
@@ -77,7 +121,10 @@ import {
   FriendshipItem,
   GroupItem,
   GroupPostItem,
+  HabitDifficulty,
   HabitItem,
+  HabitMode,
+  HabitScheduleType,
   NotificationItem,
   NotificationPrefs,
   OfflineCheckInDraft,
@@ -87,106 +134,109 @@ import {
   RedemptionItem,
   ReportItem,
   RewardItem,
-  RoutineItem,
-  SmartSocialAlert,
   SubtaskItem,
   SupportTicketItem,
   TaskItem,
   TaskPriority,
-  TaskStatus,
+  TimetableSlot,
   UserPrivateInfo,
   UserProfile,
   UserSessionItem,
-  VerificationSubmission,
-  VerificationType,
   XpLedgerEntry,
 } from './types/platform';
-import {
-  calculateHabitStreaks,
-  clearOfflineQueueIds,
-  evaluateCheckInStatus,
-  generateICSExport,
-  getOfflineQueue,
-  saveOfflineCheckInDraft,
-  todayDateKey,
-} from './engines/trackingEngine';
-import {
-  awardActivityXpOnce,
-  DAILY_XP_CAP,
-  getDailyXpEarned,
-  getHabitXpValue,
-  getTaskXpValue,
-  xpProgressInCurrentLevel,
-} from './engines/gamificationEngine';
-import { buildSmartSocialAlerts } from './engines/socialAlertEngine';
-import {
-  clearPendingChallengeLink,
-  readPendingChallengeLink,
-  savePendingChallengeLink,
-} from './hooks/usePWAInstall';
-import { StoryCardPayload } from './lib/storyCardGenerator';
-import { hasCompletedAppPermissionsSetup } from './hooks/useMobilePermissions';
-import { TodayView } from './components/TodayView';
-import { TasksView } from './components/TasksView';
-import { HabitFormPayload, HabitsRoutinesView } from './components/HabitsRoutinesView';
-import { ChallengesView } from './components/ChallengesView';
-import { SocialGroupsView } from './components/SocialGroupsView';
-import { CampusLeaguesView } from './components/CampusLeaguesView';
-import { RewardsQuestsView } from './components/RewardsQuestsView';
-import { AnalyticsAiView } from './components/AnalyticsAiView';
-import { AccountNotificationsView } from './components/AccountNotificationsView';
-import { AdminModerationView } from './components/AdminModerationView';
-import { OnboardingView, SignInView } from './components/AuthOnboardingView';
-import { BrandLockup, BrandLogo } from './components/BrandLogo';
-import { HomeWidgetView } from './components/HomeWidgetView';
-import { MobilePermissionsView } from './components/MobilePermissionsView';
-import { ShareAchievementModal } from './components/ShareAchievementModal';
-import { UserAvatar } from './components/UserAvatar';
 
-type NavTab =
-  | 'today'
-  | 'tasks'
-  | 'habits'
-  | 'challenges'
-  | 'social'
-  | 'campus'
-  | 'rewards'
-  | 'analytics'
-  | 'notifications'
-  | 'account'
-  | 'admin';
+type ActiveDestination = V1PrimaryTab | V1AccountView | 'social' | 'campus' | 'rewards';
 
-const sanitizeId = (raw: string): string =>
-  raw.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 120);
+function makeId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 9);
+  return `${prefix}_${Date.now().toString(36)}_${rand}`;
+}
 
-export default function App() {
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+function getAuthErrorMessage(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Incorrect email or password. Please check your credentials and try again.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'An account with this email already exists. Try signing in instead.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Please choose a password with at least 6 characters.';
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Sign-in window was closed before finishing.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Email/password sign-in is not yet enabled in Firebase Console. Use Continue with Google or enable Email/Password in Firebase Authentication.';
+  }
+  return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+}
+
+function resolveInitialTheme(): ThemeChoice {
+  try {
+    const saved = localStorage.getItem('stridecampus_theme');
+    if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'light';
+}
+
+function resolveInitialTab(): ActiveDestination {
+  try {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab && (V1_NAV_TABS as readonly string[]).includes(tab)) {
+      return tab as V1PrimaryTab;
+    }
+  } catch {
+    // ignore
+  }
+  return 'home';
+}
+
+function resolveInitialWidgetMode(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get('mode') === 'widget';
+  } catch {
+    return false;
+  }
+}
+
+function resolveInitialFocusOpen(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get('focus') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function InnerApp() {
+  // 1. Auth & Bootstrap state (all hooks strictly at top!)
   const [authReady, setAuthReady] = useState(false);
+  const [fbUser, setFbUser] = useState<User | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  // 2. Profile & Private state
+  const [profileLoaded, setProfileLoaded] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [privateInfo, setPrivateInfo] = useState<UserPrivateInfo | null>(null);
-  const [needsOnboarding, setNeedsOnboarding] = useState(false);
-  const [loadingWorkspace, setLoadingWorkspace] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<NavTab>('today');
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
-  const [permissionsWizardOpen, setPermissionsWizardOpen] = useState(false);
-  const [isOnline, setIsOnline] = useState<boolean>(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
-  const [offlineQueue, setOfflineQueue] = useState<OfflineCheckInDraft[]>(() => getOfflineQueue());
-  const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authStatus, setAuthStatus] = useState<string | null>(null);
-
-  // Core Engine Data State
+  // 3. Core Domain Collections
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [habits, setHabits] = useState<HabitItem[]>([]);
-  const [routines, setRoutines] = useState<RoutineItem[]>([]);
   const [checkins, setCheckins] = useState<CheckInRecord[]>([]);
   const [xpLedger, setXpLedger] = useState<XpLedgerEntry[]>([]);
   const [challenges, setChallenges] = useState<ChallengeItem[]>([]);
-  const [participations, setParticipations] = useState<ChallengeParticipant[]>([]);
+  const [myParticipations, setMyParticipations] = useState<ChallengeParticipant[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [sessions, setSessions] = useState<UserSessionItem[]>([]);
+  const [supportTickets, setSupportTickets] = useState<SupportTicketItem[]>([]);
+
+  // 3b. Social, Campus, Leagues & Rewards Collections
   const [publicStudents, setPublicStudents] = useState<UserProfile[]>([]);
+  const [sharedFriendHabits, setSharedFriendHabits] = useState<HabitItem[]>([]);
   const [friendships, setFriendships] = useState<FriendshipItem[]>([]);
   const [groups, setGroups] = useState<GroupItem[]>([]);
   const [groupFeeds, setGroupFeeds] = useState<Record<string, GroupPostItem[]>>({});
@@ -194,105 +244,62 @@ export default function App() {
   const [announcements, setAnnouncements] = useState<CollegeAnnouncement[]>([]);
   const [organiserRequest, setOrganiserRequest] = useState<OrganiserRequestItem | null>(null);
   const [competitions, setCompetitions] = useState<CompetitionItem[]>([]);
+  const [competitionEntries, setCompetitionEntries] = useState<Record<string, CompetitionEntryItem[]>>({});
   const [rewards, setRewards] = useState<RewardItem[]>([]);
   const [redemptions, setRedemptions] = useState<RedemptionItem[]>([]);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [submissions, setSubmissions] = useState<VerificationSubmission[]>([]);
-  const [peerSubmissions, setPeerSubmissions] = useState<VerificationSubmission[]>([]);
-  const [challengeInvites, setChallengeInvites] = useState<ChallengeInviteItem[]>([]);
-  const [sharedFriendHabits, setSharedFriendHabits] = useState<HabitItem[]>([]);
-  const [competitionEntries, setCompetitionEntries] = useState<
-    Record<string, CompetitionEntryItem[]>
-  >({});
-  const [sessions, setSessions] = useState<UserSessionItem[]>([]);
-  const [supportTickets, setSupportTickets] = useState<SupportTicketItem[]>([]);
+
+  // 4. Essential Admin Collections (only subscribed if admin)
+  const [adminUsers, setAdminUsers] = useState<UserProfile[]>([]);
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
-  const [allOrganiserRequests, setAllOrganiserRequests] = useState<OrganiserRequestItem[]>([]);
-  const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
 
-  // Viral Sharing, Widget Mode, Nudges & Animated XP State
-  const [isWidgetMode, setIsWidgetMode] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('mode') === 'widget';
-  });
-  const [initialRoomChallengeId, setInitialRoomChallengeId] = useState<string | null>(null);
-  const [roomParticipantsMap, setRoomParticipantsMap] = useState<
-    Record<string, ChallengeParticipant[]>
-  >({});
-  const [challengeNudges, setChallengeNudges] = useState<ChallengeNudgeItem[]>([]);
-  const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>([]);
-  const [lastXpGain, setLastXpGain] = useState<{
-    id: number;
-    xp: number;
-    coins: number;
-    label: string;
-  } | null>(null);
-  const [shareStoryPayload, setShareStoryPayload] = useState<StoryCardPayload | null>(null);
+  // 5. Navigation, Theme, Focus Timer, Widget Mode, Offline, Reward Animations
+  const { triggerBurst, triggerMilestone } = useCelebration();
+  const [activeDest, setActiveDest] = useState<ActiveDestination>(resolveInitialTab);
+  const [widgetMode, setWidgetMode] = useState<boolean>(resolveInitialWidgetMode);
+  const [focusModalOpen, setFocusModalOpen] = useState<boolean>(resolveInitialFocusOpen);
+  const [focusTarget, setFocusTarget] = useState<{ kind: 'task' | 'habit'; id: string } | null>(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(resolveInitialTheme);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [offlineQueue, setOfflineQueue] = useState<OfflineCheckInDraft[]>(() => getOfflineQueue());
+  const [syncingOffline, setSyncingOffline] = useState(false);
+  const inFlightCheckinsRef = useRef<Set<string>>(new Set());
+  const adminSeededRef = useRef(false);
 
-  const [currentSessionId] = useState<string>(() => {
-    const key = 'stridecampus_session_id';
-    const existing = typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
-    if (existing) return existing;
-    const created = `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    if (typeof window !== 'undefined') window.localStorage.setItem(key, created);
-    return created;
-  });
-
-  // Onboarding Form State
-  const [obDisplayName, setObDisplayName] = useState('');
-  const [obUsername, setObUsername] = useState('');
-  const [obAvatarId, setObAvatarId] = useState('scholar_owl');
-  const [obPhotoDataUrl, setObPhotoDataUrl] = useState('');
-  const [obCollegeName, setObCollegeName] = useState('');
-  const [obDepartment, setObDepartment] = useState('');
-  const [obYear, setObYear] = useState('');
-  const [obGoals, setObGoals] = useState('Deep study, Daily reading, Consistent coding');
-  const [obPrivacy, setObPrivacy] = useState<PrivacyLevel>('private');
-  const [obShowOnLeaderboard, setObShowOnLeaderboard] = useState(false);
-  const [obAddStarter, setObAddStarter] = useState(true);
-  const [obSubmitting, setObSubmitting] = useState(false);
-
-  const showToast = useCallback((text: string, tone: 'info' | 'error' = 'info') => {
-    setToast({ text, tone });
-  }, []);
-
+  // Apply Light / Dark / System theme cleanly
   useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 4500);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
+    const apply = () => {
+      const prefersDark =
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const shouldBeDark = themeChoice === 'dark' || (themeChoice === 'system' && prefersDark);
+      document.documentElement.classList.toggle('dark', shouldBeDark);
+      try {
+        localStorage.setItem('stridecampus_theme', themeChoice);
+      } catch {
+        // ignore
+      }
+    };
+    apply();
+    if (themeChoice !== 'system' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handler = () => apply();
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
+  }, [themeChoice]);
 
+  // Apply Accessibility classes
   useEffect(() => {
-    if (!lastXpGain) return;
-    const timer = window.setTimeout(() => setLastXpGain(null), 3200);
-    return () => window.clearTimeout(timer);
-  }, [lastXpGain]);
+    const acc = privateInfo?.accessibility;
+    document.documentElement.classList.toggle('text-scale-lg', Boolean(acc?.largeText));
+    document.documentElement.classList.toggle('high-contrast', Boolean(acc?.highContrast));
+  }, [privateInfo?.accessibility]);
 
-  // Capture WhatsApp/Challenge deep-link params & widget/tab URL params before auth redirects
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const chParam = params.get('challenge');
-    const joinParam = params.get('join');
-    const tabParam = params.get('tab');
-    const modeParam = params.get('mode');
-    if (modeParam === 'widget') {
-      setIsWidgetMode(true);
-    }
-    if (tabParam && ['today', 'habits', 'tasks', 'challenges', 'social', 'campus', 'rewards', 'analytics', 'notifications', 'account'].includes(tabParam)) {
-      setActiveTab(tabParam as NavTab);
-    }
-    if (chParam || joinParam) {
-      savePendingChallengeLink({
-        challengeId: chParam || undefined,
-        joinCode: joinParam || undefined,
-        capturedAt: new Date().toISOString(),
-      });
-    }
-  }, []);
-
-  // Monitor Online/Offline Status
+  // Online / offline listeners
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
@@ -304,645 +311,662 @@ export default function App() {
     };
   }, []);
 
-  // Apply Accessibility & Theme Classes (dark-first default unless explicitly switched to light)
+  // Firebase Auth listener + startup connection check
   useEffect(() => {
-    const acc = privateInfo?.accessibility;
-    const root = document.documentElement;
-    let isDark = true;
-    try {
-      const savedTheme = localStorage.getItem('stridecampus_theme');
-      if (savedTheme === 'light') isDark = false;
-      else if (savedTheme === 'dark') isDark = true;
-      else if (typeof acc?.darkMode === 'boolean') isDark = acc.darkMode;
-    } catch {
-      if (typeof acc?.darkMode === 'boolean') isDark = acc.darkMode;
-    }
-
-    if (isDark) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    if (acc?.largeText) {
-      root.classList.add('text-scale-lg');
-    } else {
-      root.classList.remove('text-scale-lg');
-    }
-    if (acc?.highContrast) {
-      root.classList.add('high-contrast');
-    } else {
-      root.classList.remove('high-contrast');
-    }
-  }, [privateInfo?.accessibility]);
-
-  const isAdminUser = useMemo(() => {
-    if (!firebaseUser?.email || !firebaseUser.emailVerified) return false;
-    return firebaseUser.email.toLowerCase() === ADMIN_BOOTSTRAP_EMAIL.toLowerCase();
-  }, [firebaseUser]);
-
-  useEffect(() => {
-    if (activeTab === 'admin' && !isAdminUser) {
-      setActiveTab('today');
-    }
-  }, [activeTab, isAdminUser]);
-
-  // Helper: Load group feed
-  const loadGroupFeed = useCallback(async (groupId: string) => {
-    try {
-      const q = query(
-        collection(db, 'groups', groupId, 'feed'),
-        orderBy('createdAt', 'desc'),
-        limit(30)
-      );
-      const snap = await getDocs(q);
-      const posts: GroupPostItem[] = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<GroupPostItem, 'id'>),
-      }));
-      setGroupFeeds((prev) => ({ ...prev, [groupId]: posts }));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, `groups/${groupId}/feed`);
-    }
+    void testConnection();
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFbUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setProfile(null);
+        setPrivateInfo(null);
+        setProfileLoaded(true);
+        setTasks([]);
+        setHabits([]);
+        setCheckins([]);
+        setXpLedger([]);
+        setChallenges([]);
+        setMyParticipations([]);
+        setNotifications([]);
+        setSessions([]);
+        setSupportTickets([]);
+        setPublicStudents([]);
+        setSharedFriendHabits([]);
+        setFriendships([]);
+        setGroups([]);
+        setGroupFeeds({});
+        setColleges([]);
+        setAnnouncements([]);
+        setOrganiserRequest(null);
+        setCompetitions([]);
+        setCompetitionEntries({});
+        setRewards([]);
+        setRedemptions([]);
+        setAdminUsers([]);
+        setReports([]);
+        setAuditLogs([]);
+      } else {
+        setProfileLoaded(false);
+      }
+    });
+    return () => unsub();
   }, []);
 
-  // Master Workspace Loader
-  const loadWorkspaceData = useCallback(
-    async (user: FirebaseUser) => {
-      setLoadingWorkspace(true);
-      try {
-        await testConnection();
+  const isVerified = Boolean(fbUser?.emailVerified);
+  const isAdminUser = Boolean(
+    fbUser?.emailVerified &&
+      fbUser.email?.toLowerCase() === ADMIN_BOOTSTRAP_EMAIL.toLowerCase()
+  );
 
-        const userSnap = await getDoc(doc(db, 'users', user.uid));
-        if (!userSnap.exists()) {
-          const suggestedUser = (user.email?.split('@')[0] || user.uid.slice(0, 10))
-            .toLowerCase()
-            .replace(/[^a-z0-9_.]/g, '_');
-          setObDisplayName(user.displayName || 'Student');
-          setObUsername(suggestedUser.length >= 2 ? suggestedUser.slice(0, 24) : 'student_1');
-          setProfile(null);
-          setNeedsOnboarding(true);
-          setLoadingWorkspace(false);
-          return;
-        }
+  // Subscribe to current user's profile & private info
+  useEffect(() => {
+    if (!fbUser || !isVerified) return;
+    const uid = fbUser.uid;
 
-        const loadedProfile = userSnap.data() as UserProfile;
-        setProfile(loadedProfile);
-        setNeedsOnboarding(false);
-        if (!hasCompletedAppPermissionsSetup(loadedProfile.uid)) {
-          setPermissionsWizardOpen(true);
-        }
-
-        const privSnap = await getDoc(doc(db, 'users', user.uid, 'private', 'info'));
-        if (privSnap.exists()) {
-          const privData = privSnap.data() as UserPrivateInfo;
-          let hasExplicitThemeChoice = false;
-          try {
-            hasExplicitThemeChoice = localStorage.getItem('stridecampus_theme') !== null;
-          } catch {
-            hasExplicitThemeChoice = false;
-          }
-          if (!hasExplicitThemeChoice) {
-            setPrivateInfo({
-              ...privData,
-              accessibility: {
-                largeText: Boolean(privData.accessibility?.largeText),
-                highContrast: Boolean(privData.accessibility?.highContrast),
-                darkMode: true,
-              },
-            });
-          } else {
-            setPrivateInfo(privData);
-          }
-        }
-
-        const adminFlag = Boolean(
-          user.email &&
-            user.emailVerified &&
-            user.email.toLowerCase() === ADMIN_BOOTSTRAP_EMAIL.toLowerCase()
-        );
-
-        // Fetch collections bounded & aligned strictly with firestore.rules list rules
-        const [
-          tasksSnap,
-          habitsSnap,
-          routinesSnap,
-          checkinsSnap,
-          ledgerSnap,
-          pubChallengesSnap,
-          myChallengesSnap,
-          partsSnap,
-          pubStudentsSnap,
-          friendsSnap,
-          groupsSnap,
-          collegesSnap,
-          compsSnap,
-          rewardsSnap,
-          redemptionsSnap,
-          notifsSnap,
-          subsSnap,
-          peerSubsSnap,
-          invitesSnap,
-          pubHabitsSnap,
-          sessionsSnap,
-          ticketsSnap,
-          reportsSnap,
-          inNudgesSnap,
-          outNudgesSnap,
-        ] = await Promise.all([
-          getDocs(query(collection(db, 'tasks'), where('ownerId', '==', user.uid), limit(100))),
-          getDocs(query(collection(db, 'habits'), where('ownerId', '==', user.uid), limit(100))),
-          getDocs(query(collection(db, 'routines'), where('ownerId', '==', user.uid), limit(50))),
-          getDocs(query(collection(db, 'checkins'), where('ownerId', '==', user.uid), limit(250))),
-          getDocs(query(collection(db, 'xpLedger'), where('ownerId', '==', user.uid), limit(150))),
-          getDocs(query(collection(db, 'challenges'), where('visibility', '==', 'public'), limit(60))),
-          getDocs(query(collection(db, 'challenges'), where('creatorId', '==', user.uid), limit(30))),
-          getDocs(
-            query(collection(db, 'challengeParticipants'), where('userId', '==', user.uid), limit(60))
-          ),
-          getDocs(query(collection(db, 'users'), where('privacyLevel', '==', 'public'), limit(50))),
-          getDocs(
-            query(
-              collection(db, 'friendships'),
-              where('participants', 'array-contains', user.uid),
-              limit(60)
-            )
-          ),
-          getDocs(
-            query(collection(db, 'groups'), where('memberIds', 'array-contains', user.uid), limit(30))
-          ),
-          adminFlag
-            ? getDocs(query(collection(db, 'colleges'), limit(50)))
-            : getDocs(query(collection(db, 'colleges'), where('verified', '==', true), limit(50))),
-          getDocs(query(collection(db, 'competitions'), limit(40))),
-          getDocs(query(collection(db, 'rewards'), limit(40))),
-          adminFlag
-            ? getDocs(query(collection(db, 'redemptions'), limit(80)))
-            : getDocs(
-                query(collection(db, 'redemptions'), where('userId', '==', user.uid), limit(50))
-              ),
-          getDocs(query(collection(db, 'notifications'), where('userId', '==', user.uid), limit(60))),
-          adminFlag
-            ? getDocs(query(collection(db, 'verificationSubmissions'), limit(80)))
-            : getDocs(
-                query(
-                  collection(db, 'verificationSubmissions'),
-                  where('userId', '==', user.uid),
-                  limit(50)
-                )
-              ),
-          getDocs(
-            query(
-              collection(db, 'verificationSubmissions'),
-              where('verifierId', '==', user.uid),
-              limit(30)
-            )
-          ),
-          getDocs(
-            query(
-              collection(db, 'challengeInvites'),
-              where('recipientId', '==', user.uid),
-              limit(30)
-            )
-          ),
-          getDocs(query(collection(db, 'habits'), where('privacy', '==', 'public'), limit(60))),
-          getDocs(query(collection(db, 'users', user.uid, 'sessions'), limit(15))),
-          adminFlag
-            ? getDocs(query(collection(db, 'supportTickets'), limit(60)))
-            : getDocs(
-                query(collection(db, 'supportTickets'), where('userId', '==', user.uid), limit(30))
-              ),
-          adminFlag
-            ? getDocs(query(collection(db, 'reports'), limit(80)))
-            : getDocs(query(collection(db, 'reports'), where('reporterId', '==', user.uid), limit(50))),
-          getDocs(
-            query(
-              collection(db, 'challengeNudges'),
-              where('recipientId', '==', user.uid),
-              limit(30)
-            )
-          ),
-          getDocs(
-            query(
-              collection(db, 'challengeNudges'),
-              where('senderId', '==', user.uid),
-              limit(30)
-            )
-          ),
-        ]);
-
-        setTasks(tasksSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TaskItem, 'id'>) })));
-        setHabits(habitsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<HabitItem, 'id'>) })));
-        setRoutines(
-          routinesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RoutineItem, 'id'>) }))
-        );
-        setCheckins(
-          checkinsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CheckInRecord, 'id'>) }))
-        );
-        setXpLedger(
-          ledgerSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<XpLedgerEntry, 'id'>) }))
-        );
-
-        const chMap = new Map<string, ChallengeItem>();
-        [...pubChallengesSnap.docs, ...myChallengesSnap.docs].forEach((d) => {
-          chMap.set(d.id, { id: d.id, ...(d.data() as Omit<ChallengeItem, 'id'>) });
-        });
-        setChallenges(Array.from(chMap.values()));
-
-        setParticipations(
-          partsSnap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<ChallengeParticipant, 'id'>),
-          }))
-        );
-        setPublicStudents(pubStudentsSnap.docs.map((d) => d.data() as UserProfile));
-        setFriendships(
-          friendsSnap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<FriendshipItem, 'id'>),
-          }))
-        );
-        const loadedGroups = groupsSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<GroupItem, 'id'>),
-        }));
-        setGroups(loadedGroups);
-        if (loadedGroups.length > 0) {
-          void loadGroupFeed(loadedGroups[0].id);
-        }
-
-        const loadedColleges = collegesSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<CollegeItem, 'id'>),
-        }));
-        setColleges(loadedColleges);
-
-        if (loadedProfile.collegeId) {
-          const [orgSnap, annSnap] = await Promise.all([
-            getDoc(doc(db, 'colleges', loadedProfile.collegeId, 'organisers', user.uid)),
-            getDocs(
-              query(collection(db, 'colleges', loadedProfile.collegeId, 'announcements'), limit(30))
-            ),
-          ]);
-          setOrganiserRequest(
-            orgSnap.exists()
-              ? { id: orgSnap.id, ...(orgSnap.data() as Omit<OrganiserRequestItem, 'id'>) }
-              : null
-          );
-          setAnnouncements(
-            annSnap.docs.map((d) => ({
-              id: d.id,
-              ...(d.data() as Omit<CollegeAnnouncement, 'id'>),
-            }))
-          );
+    const unsubProfile = onSnapshot(
+      doc(db, 'users', uid),
+      (snap) => {
+        if (snap.exists()) {
+          setProfile({ uid: snap.id, ...(snap.data() as Omit<UserProfile, 'uid'>) });
         } else {
-          setOrganiserRequest(null);
-          setAnnouncements([]);
+          setProfile(null);
         }
+        setProfileLoaded(true);
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
+    );
 
-        setCompetitions(
-          compsSnap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<CompetitionItem, 'id'>),
-          }))
-        );
-        setRewards(
-          rewardsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RewardItem, 'id'>) }))
-        );
-        setRedemptions(
-          redemptionsSnap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<RedemptionItem, 'id'>),
-          }))
-        );
-        setNotifications(
-          notifsSnap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<NotificationItem, 'id'>),
-          }))
-        );
-        setSubmissions(
-          subsSnap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<VerificationSubmission, 'id'>),
-          }))
-        );
-        setPeerSubmissions(
-          peerSubsSnap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<VerificationSubmission, 'id'>),
-          }))
-        );
-        setChallengeInvites(
-          invitesSnap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<ChallengeInviteItem, 'id'>),
-          }))
-        );
-        setSharedFriendHabits(
-          pubHabitsSnap.docs
-            .map((d) => ({ id: d.id, ...(d.data() as Omit<HabitItem, 'id'>) }))
-            .filter((h) => h.ownerId !== user.uid)
-        );
-        setSupportTickets(
-          ticketsSnap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<SupportTicketItem, 'id'>),
-          }))
-        );
-        setReports(
-          reportsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ReportItem, 'id'>) }))
-        );
-        const nudgeMap = new Map<string, ChallengeNudgeItem>();
-        [...inNudgesSnap.docs, ...outNudgesSnap.docs].forEach((d) => {
-          nudgeMap.set(d.id, { id: d.id, ...(d.data() as Omit<ChallengeNudgeItem, 'id'>) });
-        });
-        setChallengeNudges(Array.from(nudgeMap.values()));
+    const unsubPrivate = onSnapshot(
+      doc(db, 'users', uid, 'private', 'info'),
+      (snap) => {
+        if (snap.exists()) {
+          setPrivateInfo(snap.data() as UserPrivateInfo);
+        } else {
+          setPrivateInfo(null);
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}/private/info`)
+    );
 
-        // Register or touch active browser session cleanly
-        const loadedSessions = sessionsSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<UserSessionItem, 'id'>),
-        }));
-        const ua = typeof navigator !== 'undefined' ? navigator.userAgent : 'Web';
-        const deviceLabel = /Mobile|Android|iPhone/i.test(ua) ? 'Mobile Browser' : 'Desktop Browser';
-        const platform = /Mac/i.test(ua)
-          ? 'macOS'
-          : /Win/i.test(ua)
-          ? 'Windows'
-          : /Android/i.test(ua)
-          ? 'Android'
-          : /iPhone|iPad/i.test(ua)
-          ? 'iOS'
-          : 'Web';
-        const existingCurSess = loadedSessions.find((s) => s.id === currentSessionId);
-        if (!existingCurSess) {
-          await setDoc(doc(db, 'users', user.uid, 'sessions', currentSessionId), {
-            userId: user.uid,
+    return () => {
+      unsubProfile();
+      unsubPrivate();
+    };
+  }, [fbUser, isVerified]);
+
+  // Register current browser session once profile exists
+  useEffect(() => {
+    if (!fbUser || !isVerified || !profile) return;
+    const uid = fbUser.uid;
+    let sessionId = '';
+    try {
+      sessionId = localStorage.getItem('stridecampus_session_id') || '';
+      if (!sessionId) {
+        sessionId = makeId('sess');
+        localStorage.setItem('stridecampus_session_id', sessionId);
+      }
+    } catch {
+      sessionId = makeId('sess');
+    }
+    const platform =
+      typeof navigator !== 'undefined' ? (navigator.platform || 'Web').slice(0, 40) : 'Web';
+    const deviceLabel = /mobile|android|iphone|ipad/i.test(navigator.userAgent || '')
+      ? 'Mobile Browser'
+      : 'Desktop Browser';
+
+    const ref = doc(db, 'users', uid, 'sessions', sessionId);
+    void (async () => {
+      try {
+        const snap = await getDoc(ref);
+        if (!snap.exists()) {
+          await setDoc(ref, {
+            userId: uid,
             deviceLabel,
             platform,
             revoked: false,
             lastActiveAt: serverTimestamp(),
             createdAt: serverTimestamp(),
           });
-          setSessions([
-            {
-              id: currentSessionId,
-              userId: user.uid,
-              deviceLabel,
-              platform,
-              revoked: false,
-            },
-            ...loadedSessions,
-          ]);
         } else {
-          setSessions(loadedSessions);
+          await updateDoc(ref, { lastActiveAt: serverTimestamp() });
         }
-
-        // Resolve deep-linked Challenge Room (?challenge= & ?join= saved across PWA install/sign-in)
-        const pendingLink = readPendingChallengeLink();
-        const urlParams =
-          typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-        const targetChallengeId = urlParams?.get('challenge') || pendingLink?.challengeId;
-        const targetJoinCode = urlParams?.get('join') || pendingLink?.joinCode;
-
-        if (targetChallengeId || targetJoinCode) {
-          let resolvedCh: ChallengeItem | null = null;
-          if (targetChallengeId) {
-            const byId = await getDoc(doc(db, 'challenges', targetChallengeId));
-            if (byId.exists()) {
-              resolvedCh = { id: byId.id, ...(byId.data() as Omit<ChallengeItem, 'id'>) };
-            }
-          }
-          if (!resolvedCh && targetJoinCode) {
-            const normalizedCode = targetJoinCode.trim().toUpperCase();
-            const codeDoc = await getDoc(doc(db, 'challengeCodes', normalizedCode));
-            const mappedChallengeId = codeDoc.exists()
-              ? (codeDoc.data() as { challengeId?: string }).challengeId
-              : undefined;
-            const lookupId = mappedChallengeId || targetJoinCode;
-            const chSnap = await getDoc(doc(db, 'challenges', lookupId));
-            if (chSnap.exists()) {
-              resolvedCh = {
-                id: chSnap.id,
-                ...(chSnap.data() as Omit<ChallengeItem, 'id'>),
-              };
-            }
-          }
-          if (resolvedCh) {
-            const finalCh = resolvedCh;
-            setChallenges((prev) =>
-              prev.some((c) => c.id === finalCh.id) ? prev : [finalCh, ...prev]
-            );
-            setIsWidgetMode(false);
-            setActiveTab('challenges');
-            setInitialRoomChallengeId(finalCh.id);
-          } else {
-            setActiveTab('challenges');
-          }
-          clearPendingChallengeLink();
-          if (typeof window !== 'undefined' && (urlParams?.has('challenge') || urlParams?.has('join'))) {
-            const cleaned = new URL(window.location.href);
-            cleaned.searchParams.delete('challenge');
-            cleaned.searchParams.delete('join');
-            window.history.replaceState({}, '', cleaned.toString());
-          }
-        }
-
-        if (adminFlag) {
-          const [logsSnap, usersSnap] = await Promise.all([
-            getDocs(query(collection(db, 'auditLogs'), limit(80))),
-            getDocs(query(collection(db, 'users'), limit(100))),
-          ]);
-          setAuditLogs(
-            logsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuditLogItem, 'id'>) }))
-          );
-          setAllUsers(usersSnap.docs.map((d) => d.data() as UserProfile));
-          const orgList: OrganiserRequestItem[] = [];
-          for (const col of loadedColleges) {
-            const cOrgSnap = await getDocs(
-              query(collection(db, 'colleges', col.id, 'organisers'), limit(30))
-            );
-            cOrgSnap.docs.forEach((d) => {
-              orgList.push({ id: d.id, ...(d.data() as Omit<OrganiserRequestItem, 'id'>) });
-            });
-          }
-          setAllOrganiserRequests(orgList);
-        }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.GET, 'workspace/load');
-      } finally {
-        setLoadingWorkspace(false);
+      } catch {
+        // non-blocking session heartbeat
       }
-    },
-    [loadGroupFeed, currentSessionId]
+    })();
+  }, [fbUser, isVerified, profile?.uid]);
+
+  // Subscribe strictly to V1.0 Firestore collections
+  useEffect(() => {
+    if (!fbUser || !isVerified || !profile) return;
+    const uid = fbUser.uid;
+    const unsubs: (() => void)[] = [];
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'tasks'), where('ownerId', '==', uid), limit(100)),
+        (snap) => {
+          setTasks(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TaskItem, 'id'>) })));
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'tasks')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'habits'), where('ownerId', '==', uid), limit(100)),
+        (snap) => {
+          setHabits(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<HabitItem, 'id'>) })));
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'habits')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'checkins'), where('ownerId', '==', uid), limit(250)),
+        (snap) => {
+          setCheckins(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CheckInRecord, 'id'>) }))
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'checkins')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'xpLedger'), where('ownerId', '==', uid), limit(200)),
+        (snap) => {
+          setXpLedger(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<XpLedgerEntry, 'id'>) }))
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'xpLedger')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'challenges'), where('visibility', '==', 'public'), limit(50)),
+        (snap) => {
+          setChallenges(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ChallengeItem, 'id'>) }))
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'challenges')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'challengeParticipants'), where('userId', '==', uid), limit(50)),
+        (snap) => {
+          setMyParticipations(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ChallengeParticipant, 'id'>) }))
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'challengeParticipants')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'notifications'), where('userId', '==', uid), limit(50)),
+        (snap) => {
+          setNotifications(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NotificationItem, 'id'>) }))
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'sessions'), limit(15)),
+        (snap) => {
+          setSessions(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<UserSessionItem, 'id'>) }))
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/sessions`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        isAdminUser
+          ? query(collection(db, 'supportTickets'), limit(50))
+          : query(collection(db, 'supportTickets'), where('userId', '==', uid), limit(25)),
+        (snap) => {
+          setSupportTickets(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicketItem, 'id'>) }))
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'supportTickets')
+      )
+    );
+
+    // Social, Campus, Competitions & Marketplace subscriptions
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users'), where('privacyLevel', '==', 'public'), limit(60)),
+        (snap) => {
+          setPublicStudents(
+            snap.docs.map((d) => ({ uid: d.id, ...(d.data() as Omit<UserProfile, 'uid'>) }))
+          );
+        },
+        () => setPublicStudents([])
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'habits'), where('privacy', '==', 'public'), limit(60)),
+        (snap) => {
+          setSharedFriendHabits(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<HabitItem, 'id'>) }))
+          );
+        },
+        () => setSharedFriendHabits([])
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'friendships'), where('participants', 'array-contains', uid), limit(60)),
+        (snap) => {
+          setFriendships(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FriendshipItem, 'id'>) }))
+          );
+        },
+        () => setFriendships([])
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'groups'), where('memberIds', 'array-contains', uid), limit(30)),
+        (snap) => {
+          setGroups(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GroupItem, 'id'>) }))
+          );
+        },
+        () => setGroups([])
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        isAdminUser
+          ? query(collection(db, 'colleges'), limit(40))
+          : query(collection(db, 'colleges'), where('verified', '==', true), limit(40)),
+        (snap) => {
+          setColleges(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CollegeItem, 'id'>) }))
+          );
+        },
+        () => setColleges([])
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'competitions'), limit(40)),
+        (snap) => {
+          setCompetitions(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CompetitionItem, 'id'>) }))
+          );
+        },
+        () => setCompetitions([])
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'rewards'), where('active', '==', true), limit(40)),
+        (snap) => {
+          setRewards(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RewardItem, 'id'>) }))
+          );
+        },
+        () => setRewards([])
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        isAdminUser
+          ? query(collection(db, 'redemptions'), limit(50))
+          : query(collection(db, 'redemptions'), where('userId', '==', uid), limit(50)),
+        (snap) => {
+          setRedemptions(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RedemptionItem, 'id'>) }))
+          );
+        },
+        () => setRedemptions([])
+      )
+    );
+
+    if (isAdminUser) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'users'), limit(80)),
+          (snap) => {
+            setAdminUsers(
+              snap.docs.map((d) => ({ uid: d.id, ...(d.data() as Omit<UserProfile, 'uid'>) }))
+            );
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'users')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'reports'), limit(50)),
+          (snap) => {
+            setReports(
+              snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ReportItem, 'id'>) }))
+            );
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'reports')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'auditLogs'), limit(50)),
+          (snap) => {
+            setAuditLogs(
+              snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuditLogItem, 'id'>) }))
+            );
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'auditLogs')
+        )
+      );
+    }
+
+    return () => unsubs.forEach((fn) => fn());
+  }, [fbUser, isVerified, profile?.uid, isAdminUser]);
+
+  // Subscribe to joined college announcements & organiser status
+  useEffect(() => {
+    if (!fbUser || !isVerified || !profile?.collegeId) {
+      setAnnouncements([]);
+      setOrganiserRequest(null);
+      return;
+    }
+    const cId = profile.collegeId;
+    const unsubAnn = onSnapshot(
+      query(collection(db, 'colleges', cId, 'announcements'), limit(30)),
+      (snap) => {
+        setAnnouncements(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CollegeAnnouncement, 'id'>) }))
+        );
+      },
+      () => setAnnouncements([])
+    );
+    const unsubOrg = onSnapshot(
+      doc(db, 'colleges', cId, 'organisers', fbUser.uid),
+      (snap) => {
+        if (snap.exists()) {
+          setOrganiserRequest({
+            id: snap.id,
+            ...(snap.data() as Omit<OrganiserRequestItem, 'id'>),
+          });
+        } else {
+          setOrganiserRequest(null);
+        }
+      },
+      () => setOrganiserRequest(null)
+    );
+    return () => {
+      unsubAnn();
+      unsubOrg();
+    };
+  }, [fbUser?.uid, isVerified, profile?.collegeId]);
+
+  // One-time starter seeding of verified colleges & marketplace rewards when admin signs in
+  useEffect(() => {
+    if (!fbUser || !isAdminUser || !profile || adminSeededRef.current) return;
+    adminSeededRef.current = true;
+    void (async () => {
+      try {
+        const rewardSnap = await getDocs(query(collection(db, 'rewards'), limit(1)));
+        if (rewardSnap.empty) {
+          const starterRewards = [
+            {
+              id: 'rw_campus_badge_pack',
+              title: 'Scholar Crest Showcase',
+              description: 'Display an exclusive Scholar Crest verification seal in squad leaderboards.',
+              type: 'virtual_item',
+              costCoins: 75,
+              fulfilmentConfirmed: true,
+              active: true,
+            },
+            {
+              id: 'rw_campus_cafe_perk',
+              title: 'Campus Coffee Voucher ($5)',
+              description: 'Redeemable at participating campus cafes upon organiser verification.',
+              type: 'sponsored_reward',
+              costCoins: 250,
+              sponsorName: 'Campus Brew Co.',
+              fulfilmentConfirmed: true,
+              active: true,
+            },
+            {
+              id: 'rw_bookstore_credit',
+              title: 'Semester Textbook Credit ($10)',
+              description: 'Partner bookstore voucher for verified seasonal consistency earners.',
+              type: 'sponsored_reward',
+              costCoins: 450,
+              sponsorName: 'University Press',
+              fulfilmentConfirmed: true,
+              active: true,
+            },
+          ];
+          const batch = writeBatch(db);
+          starterRewards.forEach((rw) => {
+            batch.set(doc(db, 'rewards', rw.id), {
+              title: rw.title,
+              description: rw.description,
+              type: rw.type,
+              costCoins: rw.costCoins,
+              ...(rw.sponsorName ? { sponsorName: rw.sponsorName } : {}),
+              fulfilmentConfirmed: rw.fulfilmentConfirmed,
+              active: rw.active,
+              createdAt: serverTimestamp(),
+            });
+          });
+          await batch.commit();
+        }
+        const colSnap = await getDocs(query(collection(db, 'colleges'), limit(1)));
+        if (colSnap.empty) {
+          const starterColleges = [
+            { id: 'col_iit_delhi', name: 'IIT Delhi Campus', city: 'New Delhi', domain: 'iitd.ac.in' },
+            { id: 'col_nit_trichy', name: 'NIT Tiruchirappalli', city: 'Tiruchirappalli', domain: 'nitt.edu' },
+            { id: 'col_state_tech', name: 'State Institute of Technology', city: 'Bengaluru', domain: 'sit.edu' },
+          ];
+          const batch = writeBatch(db);
+          starterColleges.forEach((col) => {
+            batch.set(doc(db, 'colleges', col.id), {
+              name: col.name,
+              city: col.city,
+              domain: col.domain,
+              verified: true,
+              memberCount: 0,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          });
+          await batch.commit();
+        }
+      } catch {
+        // non-blocking starter seed
+      }
+    })();
+  }, [fbUser?.uid, isAdminUser, profile?.uid]);
+
+  const dailyXpUsed = useMemo(
+    () => getDailyXpEarned(xpLedger, todayDateKey()),
+    [xpLedger]
   );
 
-  // Firebase Auth Listener
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setFirebaseUser(user);
-      setAuthReady(true);
-      if (user) {
-        if (user.emailVerified) {
-          void loadWorkspaceData(user);
-        } else {
-          setProfile(null);
-          setPrivateInfo(null);
-          setNeedsOnboarding(false);
-        }
-      } else {
-        setProfile(null);
-        setPrivateInfo(null);
-        setNeedsOnboarding(false);
-      }
-    });
-    return unsub;
-  }, [loadWorkspaceData]);
+  const unreadNotifCount = useMemo(
+    () =>
+      notifications.filter(
+        (n) =>
+          !n.read &&
+          (n.category === 'habit' ||
+            n.category === 'task' ||
+            n.category === 'challenge' ||
+            n.category === 'achievement')
+      ).length,
+    [notifications]
+  );
 
-  // Helper: Send Notification Respecting Quiet Hours & Preferences (NOT-11, NOT-12)
-  const createNotificationIfEnabled = useCallback(
+  // Helper: Create personal notification if preference enabled
+  const pushNotification = useCallback(
     async (
       uid: string,
-      category: NotificationItem['category'],
+      category: 'habit' | 'task' | 'challenge' | 'achievement',
       title: string,
       body: string
     ) => {
-      const prefs = privateInfo?.notificationPrefs;
-      if (prefs) {
-        if (category === 'achievement' && !prefs.achievements) return;
-        if (category === 'challenge' && !prefs.challengeUpdates) return;
-        if (category === 'community' && !prefs.communityAnnouncements) return;
-      }
-      const id = sanitizeId(`notif_${uid}_${Date.now()}`);
       try {
-        await setDoc(doc(db, 'notifications', id), {
+        const nid = makeId('ntf');
+        await setDoc(doc(db, 'notifications', nid), {
           userId: uid,
           category,
-          title: title.slice(0, 140),
-          body: body.slice(0, 400),
+          title: title.slice(0, 120),
+          body: body.slice(0, 300),
           read: false,
           createdAt: serverTimestamp(),
         });
-        setNotifications((prev) => [
-          { id, userId: uid, category, title, body, read: false },
-          ...prev,
-        ]);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `notifications/${id}`);
+      } catch {
+        // non-blocking
       }
     },
-    [privateInfo?.notificationPrefs]
+    []
   );
 
-  // Helper: Check & Unlock Badges (GAM-04, GAM-08)
-  const evaluateBadges = useCallback(
+  // Helper: Unlock V1 milestone badge safely
+  const maybeUnlockBadge = useCallback(
     async (
-      currentProfile: UserProfile,
-      nextCheckins: CheckInRecord[],
-      nextTasks: TaskItem[],
-      nextParticipations: ChallengeParticipant[],
-      didRunRoutine: boolean
-    ) => {
-      const earned = new Set(currentProfile.badges || []);
-      const newlyEarned: string[] = [];
-
-      if (
-        !earned.has('first_step') &&
-        nextCheckins.some((c) => c.status === 'completed' || c.status === 'partial')
-      ) {
-        newlyEarned.push('first_step');
-      }
-      if (
-        !earned.has('task_finisher') &&
-        nextTasks.filter((t) => t.status === 'completed').length >= 3
-      ) {
-        newlyEarned.push('task_finisher');
-      }
-      if (!earned.has('routine_builder') && didRunRoutine) {
-        newlyEarned.push('routine_builder');
-      }
-      if (!earned.has('streak_7') && (currentProfile.streakBest || 0) >= 7) {
-        newlyEarned.push('streak_7');
-      }
-      if (!earned.has('streak_30') && (currentProfile.streakBest || 0) >= 30) {
-        newlyEarned.push('streak_30');
-      }
-      if (!earned.has('challenge_runner') && nextParticipations.length >= 1) {
-        newlyEarned.push('challenge_runner');
-      }
-      if (
-        !earned.has('challenge_finisher') &&
-        nextParticipations.some((p) => p.completed)
-      ) {
-        newlyEarned.push('challenge_finisher');
-      }
-      if (!earned.has('season_spring') && (currentProfile.xp || 0) >= 300) {
-        newlyEarned.push('season_spring');
-      }
-
-      if (newlyEarned.length === 0) return;
-
-      const updatedBadges = [...(currentProfile.badges || []), ...newlyEarned];
+      uid: string,
+      badgeId: string,
+      label: string,
+      existingBadges: string[] = [],
+      silentMilestone = false
+    ): Promise<boolean> => {
+      if (existingBadges.includes(badgeId)) return false;
       try {
-        await updateDoc(doc(db, 'users', currentProfile.uid), {
-          badges: updatedBadges,
+        await updateDoc(doc(db, 'users', uid), {
+          badges: [...existingBadges, badgeId].slice(0, 50),
           updatedAt: serverTimestamp(),
         });
-        setProfile((p) => (p ? { ...p, badges: updatedBadges } : p));
-        for (const badgeId of newlyEarned) {
-          const def = BADGE_CATALOG.find((b) => b.id === badgeId);
-          if (def) {
-            await createNotificationIfEnabled(
-              currentProfile.uid,
-              'achievement',
-              `Badge Unlocked: ${def.title}`,
-              def.criteria
-            );
-          }
+        await pushNotification(
+          uid,
+          'achievement',
+          `Badge Unlocked: ${label}`,
+          `You earned the "${label}" personal milestone badge.`
+        );
+        if (!silentMilestone) {
+          triggerMilestone({
+            kind: 'badge',
+            title: label,
+            subtitle: 'Badge Unlocked',
+          });
         }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${currentProfile.uid}`);
+        return true;
+      } catch {
+        // non-blocking
+        return false;
       }
     },
-    [createNotificationIfEnabled]
+    [pushNotification, triggerMilestone]
   );
 
-  // Onboarding Submit (ACC-01..ACC-09)
-  const handleCompleteOnboarding = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!firebaseUser) return;
-    setObSubmitting(true);
-    const uid = firebaseUser.uid;
-    const cleanUsername = obUsername
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_.]/g, '_')
-      .slice(0, 30);
-    const goalsList = obGoals
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 10);
-    const role =
-      (firebaseUser.email || '').toLowerCase() === ADMIN_BOOTSTRAP_EMAIL.toLowerCase() &&
-      firebaseUser.emailVerified
-        ? 'admin'
-        : 'student';
-
+  // --- AUTH HANDLERS ---
+  const handleGoogleSignIn = async () => {
+    setAuthError(null);
+    setAuthNotice(null);
+    setAuthBusy(true);
     try {
-      const profilePayload: UserProfile = {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(getAuthErrorMessage(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleEmailSignIn = async (email: string, password: string) => {
+    setAuthError(null);
+    setAuthNotice(null);
+    setAuthBusy(true);
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (err) {
+      setAuthError(getAuthErrorMessage(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleEmailSignUp = async (email: string, password: string, displayName: string) => {
+    setAuthError(null);
+    setAuthNotice(null);
+    setAuthBusy(true);
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      await updateAuthProfile(cred.user, { displayName });
+      await sendEmailVerification(cred.user);
+      setAuthNotice('Verification email sent. Please verify your email address to continue.');
+    } catch (err) {
+      setAuthError(getAuthErrorMessage(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleResetPassword = async (email: string) => {
+    setAuthError(null);
+    setAuthNotice(null);
+    setAuthBusy(true);
+    try {
+      await sendPasswordResetEmail(auth, email);
+      setAuthNotice('Password reset link sent. Check your inbox and spam folder.');
+    } catch (err) {
+      setAuthError(getAuthErrorMessage(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleCompleteOnboarding = async (payload: {
+    displayName: string;
+    username: string;
+    department: string;
+    year: string;
+    goals: string[];
+    privacyLevel: PrivacyLevel;
+  }) => {
+    if (!fbUser) return;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const uid = fbUser.uid;
+      const role = isAdminUser ? 'admin' : 'student';
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'users', uid), {
         uid,
-        username: cleanUsername.length >= 2 ? cleanUsername : `student_${uid.slice(0, 6)}`,
-        displayName: obDisplayName.trim() || 'Student',
-        avatarId: obAvatarId,
-        ...(obPhotoDataUrl ? { photoDataUrl: obPhotoDataUrl } : {}),
-        avatarFrame: 'none',
-        ...(obCollegeName.trim() ? { collegeName: obCollegeName.trim() } : {}),
-        ...(obDepartment.trim() ? { department: obDepartment.trim() } : {}),
-        ...(obYear.trim() ? { year: obYear.trim() } : {}),
-        goals: goalsList,
-        privacyLevel: obPrivacy,
-        showOnLeaderboard: obShowOnLeaderboard,
+        username: payload.username,
+        displayName: payload.displayName,
+        department: payload.department,
+        year: payload.year,
+        goals: payload.goals,
+        privacyLevel: payload.privacyLevel,
+        showOnLeaderboard: false,
         role,
         xp: 0,
         weeklyXp: 0,
@@ -950,221 +974,44 @@ export default function App() {
         level: 1,
         coins: 0,
         streakBest: 0,
-        unlockedItems: [],
+        streakFreezes: 1,
+        focusMinutes: 0,
         badges: [],
-      };
-
-      await setDoc(doc(db, 'users', uid), {
-        ...profilePayload,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-
-      await setDoc(doc(db, 'users', uid, 'private', 'info'), {
+      batch.set(doc(db, 'users', uid, 'private', 'info'), {
         uid,
-        email: firebaseUser.email || '',
+        email: fbUser.email || '',
         accountStatus: 'active',
-        accessibility: {
-          largeText: false,
-          highContrast: false,
-          darkMode:
-            typeof window !== 'undefined'
-              ? window.localStorage.getItem('stridecampus_theme') !== 'light'
-              : true,
-        },
+        accessibility: { largeText: false, highContrast: false, darkMode: themeChoice === 'dark' },
         notificationPrefs: {
           habitReminders: true,
           taskDeadlines: true,
-          routineReminders: true,
+          routineReminders: false,
           challengeUpdates: true,
-          socialAlerts: true,
-          communityAnnouncements: true,
+          socialAlerts: false,
+          communityAnnouncements: false,
           achievements: true,
         },
         quietHours: { enabled: false, startHour: '22:00', endHour: '07:00' },
         updatedAt: serverTimestamp(),
       });
-
-      const today = todayDateKey();
-
-      if (obAddStarter) {
-        // Starter 1-time tasks
-        const t1Id = sanitizeId(`task_${uid}_starter1`);
-        const t2Id = sanitizeId(`task_${uid}_starter2`);
-        await Promise.all([
-          setDoc(doc(db, 'tasks', t1Id), {
-            ownerId: uid,
-            title: 'Submit Mathematics Assignment',
-            description: 'Review integration problems and upload PDF before deadline.',
-            dueDate: today,
-            priority: 'high',
-            category: 'study',
-            status: 'pending',
-            subtasks: [
-              { id: 's1', title: 'Complete exercise set A', done: false },
-              { id: 's2', title: 'Export clean PDF', done: false },
-            ],
-            reminderEnabled: true,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          }),
-          setDoc(doc(db, 'tasks', t2Id), {
-            ownerId: uid,
-            title: 'Organise semester lecture notes',
-            dueDate: today,
-            priority: 'medium',
-            category: 'personal',
-            status: 'pending',
-            reminderEnabled: false,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          }),
-        ]);
-
-        // Starter measurable habits (with explicit targets & units per Rule #2)
-        const h1Id = sanitizeId(`habit_${uid}_reading`);
-        const h2Id = sanitizeId(`habit_${uid}_coding`);
-        const h3Id = sanitizeId(`habit_${uid}_fitness`);
-        await Promise.all([
-          setDoc(doc(db, 'habits', h1Id), {
-            ownerId: uid,
-            title: 'Academic Reading',
-            category: 'reading',
-            habitMode: 'build',
-            scheduleType: 'daily',
-            targetValue: 20,
-            unit: 'pages',
-            minCompletion: 5,
-            difficulty: 'medium',
-            privacy: 'private',
-            status: 'active',
-            currentStreak: 0,
-            bestStreak: 0,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          }),
-          setDoc(doc(db, 'habits', h2Id), {
-            ownerId: uid,
-            title: 'Solve Programming Questions',
-            category: 'coding',
-            habitMode: 'build',
-            scheduleType: 'daily',
-            targetValue: 3,
-            unit: 'questions',
-            minCompletion: 1,
-            difficulty: 'hard',
-            privacy: 'private',
-            status: 'active',
-            currentStreak: 0,
-            bestStreak: 0,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          }),
-          setDoc(doc(db, 'habits', h3Id), {
-            ownerId: uid,
-            title: 'Campus Walk or Exercise',
-            category: 'health',
-            habitMode: 'build',
-            scheduleType: 'flexible_weekly',
-            weeklyTarget: 3,
-            targetValue: 30,
-            unit: 'minutes',
-            minCompletion: 10,
-            difficulty: 'easy',
-            privacy: 'private',
-            status: 'active',
-            currentStreak: 0,
-            bestStreak: 0,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          }),
-        ]);
-
-        // Starter routine
-        const rId = sanitizeId(`routine_${uid}_morning`);
-        await setDoc(doc(db, 'routines', rId), {
-          ownerId: uid,
-          title: 'Morning Focus Sequence',
-          habitIds: [h1Id, h2Id],
-          reminderTime: '07:30',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        // Starter public student challenge
-        const chId = sanitizeId(`chl_${uid}_7day_reading`);
-        await setDoc(doc(db, 'challenges', chId), {
-          creatorId: uid,
-          creatorRole: role === 'admin' ? 'platform' : 'student',
-          title: '7-Day Consistent Reading Sprint',
-          description: 'Read at least 15 minutes or 10 pages every day for 7 days.',
-          category: 'reading',
-          targetValue: 7,
-          unit: 'sessions',
-          durationDays: 7,
-          startDate: today,
-          visibility: 'public',
-          maxParticipants: 200,
-          verificationType: 'self',
-          rulesSummary: 'One verified session per day. No duplicate logging.',
-          status: 'active',
-          participantCount: 0,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      // If admin is onboarding, also provision starter verified college & virtual rewards
-      if (role === 'admin') {
-        const colId = 'col_national_tech';
-        const colSnap = await getDoc(doc(db, 'colleges', colId));
-        if (!colSnap.exists()) {
-          await setDoc(doc(db, 'colleges', colId), {
-            name: 'National Institute of Technology',
-            city: 'Campus Central',
-            domain: 'nit.edu',
-            verified: true,
-            memberCount: 1,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-        const rw1Id = 'rw_avatar_theme_indigo';
-        const rw1Snap = await getDoc(doc(db, 'rewards', rw1Id));
-        if (!rw1Snap.exists()) {
-          await Promise.all([
-            setDoc(doc(db, 'rewards', rw1Id), {
-              title: 'Indigo Academic Crest Frame',
-              description: 'Unlockable digital badge crest for your student profile.',
-              type: 'virtual_item',
-              costCoins: 40,
-              fulfilmentConfirmed: true,
-              active: true,
-              createdAt: serverTimestamp(),
-            }),
-            setDoc(doc(db, 'rewards', 'rw_avatar_pack_legends'), {
-              title: 'Campus Focus Pack',
-              description: 'Virtual milestone title and custom avatar emblem.',
-              type: 'avatar_pack',
-              costCoins: 75,
-              fulfilmentConfirmed: true,
-              active: true,
-              createdAt: serverTimestamp(),
-            }),
-          ]);
-        }
-      }
-
-      await loadWorkspaceData(firebaseUser);
-      showToast('Welcome to StrideCampus! Your student workspace is ready.');
+      await batch.commit();
+      triggerBurst({ kind: 'action' });
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `users/${uid}`);
+      setAuthError(err instanceof Error ? err.message : 'Could not save your profile.');
     } finally {
-      setObSubmitting(false);
+      setAuthBusy(false);
     }
   };
 
-  // --- Engine 2: Tasks Handlers (TSK-01..TSK-12) ---
+  const handleLogout = async () => {
+    setAccountMenuOpen(false);
+    await signOut(auth);
+  };
+
+  // --- TASK HANDLERS ---
   const handleCreateTask = async (payload: {
     title: string;
     description: string;
@@ -1175,46 +1022,51 @@ export default function App() {
     subtasks: SubtaskItem[];
     reminderEnabled: boolean;
   }) => {
-    if (!profile) return;
-    const id = sanitizeId(`task_${profile.uid}_${Date.now()}`);
+    if (!fbUser) return;
+    const id = makeId('tsk');
     try {
       await setDoc(doc(db, 'tasks', id), {
-        ownerId: profile.uid,
+        ownerId: fbUser.uid,
         title: payload.title,
-        ...(payload.description ? { description: payload.description } : {}),
-        ...(payload.dueDate ? { dueDate: payload.dueDate } : {}),
-        ...(payload.dueTime ? { dueTime: payload.dueTime } : {}),
+        description: payload.description,
+        dueDate: payload.dueDate,
+        dueTime: payload.dueTime,
         priority: payload.priority,
         category: payload.category,
         status: 'pending',
-        ...(payload.subtasks.length > 0 ? { subtasks: payload.subtasks } : {}),
+        subtasks: payload.subtasks,
         reminderEnabled: payload.reminderEnabled,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      const newTask: TaskItem = {
-        id,
-        ownerId: profile.uid,
-        title: payload.title,
-        description: payload.description || undefined,
-        dueDate: payload.dueDate || undefined,
-        dueTime: payload.dueTime || undefined,
-        priority: payload.priority,
-        category: payload.category,
-        status: 'pending',
-        subtasks: payload.subtasks.length > 0 ? payload.subtasks : undefined,
-        reminderEnabled: payload.reminderEnabled,
-      };
-      setTasks((prev) => [newTask, ...prev]);
-      showToast('One-time task created.');
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `tasks/${id}`);
     }
   };
 
+  const handleUpdateTask = async (task: TaskItem, updates: Partial<TaskItem>) => {
+    try {
+      const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if (updates.title !== undefined) clean.title = updates.title;
+      if (updates.description !== undefined) clean.description = updates.description;
+      if (updates.dueDate !== undefined) clean.dueDate = updates.dueDate;
+      if (updates.dueTime !== undefined) clean.dueTime = updates.dueTime;
+      if (updates.priority !== undefined) clean.priority = updates.priority;
+      if (updates.category !== undefined) clean.category = updates.category;
+      if (updates.status !== undefined) clean.status = updates.status;
+      if (updates.subtasks !== undefined) clean.subtasks = updates.subtasks;
+      if (updates.reminderEnabled !== undefined) clean.reminderEnabled = updates.reminderEnabled;
+      if (updates.completedAt !== undefined) clean.completedAt = updates.completedAt;
+      await updateDoc(doc(db, 'tasks', task.id), clean);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `tasks/${task.id}`);
+    }
+  };
+
   const handleToggleTask = async (task: TaskItem) => {
-    if (!profile) return;
-    const nextStatus: TaskStatus = task.status === 'completed' ? 'pending' : 'completed';
+    if (!fbUser || !profile) return;
+    const nextStatus = task.status === 'completed' ? 'pending' : 'completed';
     const completedAt = nextStatus === 'completed' ? new Date().toISOString() : '';
     try {
       await updateDoc(doc(db, 'tasks', task.id), {
@@ -1222,153 +1074,47 @@ export default function App() {
         completedAt,
         updatedAt: serverTimestamp(),
       });
-      const nextTasks = tasks.map((t) =>
-        t.id === task.id ? { ...t, status: nextStatus, completedAt } : t
-      );
-      setTasks(nextTasks);
 
       if (nextStatus === 'completed') {
-        const today = todayDateKey();
-        const dailyUsed = getDailyXpEarned(xpLedger, today);
         const rawXp = getTaskXpValue(task.priority);
+        const prevLevel = computeLevelFromXp(profile.xp || 0);
         const res = await awardActivityXpOnce({
-          uid: profile.uid,
+          uid: fbUser.uid,
           sourceType: 'task_complete',
           sourceId: task.id,
           rawXp,
           rawCoins: 5,
           reason: `Completed task: ${task.title}`,
-          dateKey: today,
-          currentXp: profile.xp,
-          currentCoins: profile.coins,
-          dailyXpUsed: dailyUsed,
+          dateKey: todayDateKey(),
+          currentXp: profile.xp || 0,
+          currentCoins: profile.coins || 0,
+          dailyXpUsed,
         });
-        if (res.awarded) {
-          setProfile((p) =>
-            p
-              ? {
-                  ...p,
-                  xp: res.nextXp ?? p.xp + res.xpDelta,
-                  weeklyXp: res.nextWeeklyXp ?? (p.weeklyXp || 0) + res.xpDelta,
-                  monthlyXp: res.nextMonthlyXp ?? (p.monthlyXp || 0) + res.xpDelta,
-                  coins: res.nextCoins ?? p.coins + res.coinsDelta,
-                  level: res.nextLevel ?? Math.floor((p.xp + res.xpDelta) / 150) + 1,
-                }
-              : p
+        triggerBurst({
+          kind: 'task',
+          xpDelta: res.awarded ? res.xpDelta : 0,
+          coinsDelta: res.awarded ? res.coinsDelta : 0,
+        });
+
+        const completedCount = tasks.filter((t) => t.status === 'completed').length + 1;
+        let unlockedBadge = false;
+        if (completedCount >= 3) {
+          unlockedBadge = await maybeUnlockBadge(
+            fbUser.uid,
+            'task_finisher',
+            'Task Finisher',
+            profile.badges
           );
-          setXpLedger((prev) => [
-            {
-              id: sanitizeId(`${profile.uid}_task_complete_${task.id}`),
-              ownerId: profile.uid,
-              sourceType: 'task_complete',
-              sourceId: task.id,
-              xpDelta: res.xpDelta,
-              coinsDelta: res.coinsDelta,
-              reason: `Completed task: ${task.title}`,
-              dateKey: today,
-            },
-            ...prev,
-          ]);
-          setLastXpGain({ id: Date.now(), xp: res.xpDelta, coins: res.coinsDelta, label: task.title });
-          showToast(`Task completed · +${res.xpDelta} XP & +${res.coinsDelta} coins`);
-        } else {
-          showToast('Task marked completed.');
         }
-        await evaluateBadges(profile, checkins, nextTasks, participations, false);
+        if (!unlockedBadge && res.awarded && res.nextLevel && res.nextLevel > prevLevel) {
+          triggerMilestone({
+            kind: 'level_up',
+            title: `Level ${res.nextLevel} Reached`,
+            subtitle: 'Level Up',
+            xpDelta: res.xpDelta,
+          });
+        }
       }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `tasks/${task.id}`);
-    }
-  };
-
-  const handleToggleSubtask = async (task: TaskItem, subtaskId: string) => {
-    const updatedSubs = (task.subtasks || []).map((s) =>
-      s.id === subtaskId ? { ...s, done: !s.done } : s
-    );
-    try {
-      await updateDoc(doc(db, 'tasks', task.id), {
-        subtasks: updatedSubs,
-        updatedAt: serverTimestamp(),
-      });
-      setTasks((prev) =>
-        prev.map((t) => (t.id === task.id ? { ...t, subtasks: updatedSubs } : t))
-      );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `tasks/${task.id}`);
-    }
-  };
-
-  const handleRescheduleTask = async (task: TaskItem, newDate: string) => {
-    const nextHistory = [
-      ...(task.history || []),
-      { at: new Date().toISOString(), action: `Rescheduled to ${newDate}` },
-    ].slice(-20);
-    try {
-      await updateDoc(doc(db, 'tasks', task.id), {
-        dueDate: newDate,
-        history: nextHistory,
-        updatedAt: serverTimestamp(),
-      });
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === task.id ? { ...t, dueDate: newDate, history: nextHistory } : t
-        )
-      );
-      showToast(`Task rescheduled to ${newDate}.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `tasks/${task.id}`);
-    }
-  };
-
-  const handleUpdateTask = async (
-    task: TaskItem,
-    updates: {
-      title: string;
-      description: string;
-      dueDate: string;
-      dueTime: string;
-      priority: TaskPriority;
-      category: string;
-      subtasks: SubtaskItem[];
-      reminderEnabled: boolean;
-    }
-  ) => {
-    const nextHistory = [
-      ...(task.history || []),
-      { at: new Date().toISOString(), action: `Edited task details` },
-    ].slice(-20);
-    try {
-      await updateDoc(doc(db, 'tasks', task.id), {
-        title: updates.title,
-        description: updates.description,
-        dueDate: updates.dueDate,
-        dueTime: updates.dueTime,
-        priority: updates.priority,
-        category: updates.category,
-        subtasks: updates.subtasks,
-        reminderEnabled: updates.reminderEnabled,
-        history: nextHistory,
-        updatedAt: serverTimestamp(),
-      });
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === task.id
-            ? {
-                ...t,
-                title: updates.title,
-                description: updates.description || undefined,
-                dueDate: updates.dueDate || undefined,
-                dueTime: updates.dueTime || undefined,
-                priority: updates.priority,
-                category: updates.category,
-                subtasks: updates.subtasks,
-                reminderEnabled: updates.reminderEnabled,
-                history: nextHistory,
-              }
-            : t
-        )
-      );
-      showToast('Task updated.');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `tasks/${task.id}`);
     }
@@ -1377,599 +1123,365 @@ export default function App() {
   const handleDeleteTask = async (taskId: string) => {
     try {
       await deleteDoc(doc(db, 'tasks', taskId));
-      setTasks((prev) => prev.filter((t) => t.id !== taskId));
-      showToast('Task removed.');
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `tasks/${taskId}`);
     }
   };
 
-  // --- Engine 2: Habits, Check-Ins & Routines (HAB-01..20, TRK-01..17) ---
-  const handleCreateHabit = async (payload: HabitFormPayload) => {
-    if (!profile) return;
-    const id = sanitizeId(`habit_${profile.uid}_${Date.now()}`);
-    const docBody = {
-      ownerId: profile.uid,
-      title: payload.title,
-      category: payload.category,
+  // --- HABIT & CHECK-IN HANDLERS ---
+  const handleCreateHabit = async (payload: {
+    title: string;
+    category: string;
+    habitMode: HabitMode;
+    scheduleType: HabitScheduleType;
+    selectedDays?: number[];
+    weeklyTarget?: number;
+    targetValue: number;
+    unit: string;
+    minCompletion: number;
+    difficulty: HabitDifficulty;
+    reminderTime?: string;
+  }) => {
+    if (!fbUser) return;
+    const id = makeId('hab');
+    const safeTarget = Number.isFinite(payload.targetValue)
+      ? Math.max(1, Math.min(100000, payload.targetValue))
+      : 1;
+    const safeMin = Number.isFinite(payload.minCompletion)
+      ? Math.max(0, Math.min(safeTarget, payload.minCompletion))
+      : 0;
+    const safeTitle = payload.title.trim().slice(0, 140) || 'Habit';
+    const safeCategory = payload.category.trim().slice(0, 40) || 'study';
+    const safeUnit = payload.unit.trim().slice(0, 32) || 'sessions';
+
+    const data: Record<string, unknown> = {
+      ownerId: fbUser.uid,
+      title: safeTitle,
+      category: safeCategory,
       habitMode: payload.habitMode,
       scheduleType: payload.scheduleType,
-      ...(payload.scheduleType === 'selected_days' ? { selectedDays: payload.selectedDays } : {}),
-      ...(payload.scheduleType === 'flexible_weekly' ? { weeklyTarget: payload.weeklyTarget } : {}),
-      ...(payload.startDate ? { startDate: payload.startDate } : {}),
-      ...(payload.endDate ? { endDate: payload.endDate } : {}),
-      targetValue: payload.targetValue,
-      unit: payload.unit,
-      minCompletion: payload.minCompletion,
+      targetValue: safeTarget,
+      unit: safeUnit,
+      minCompletion: safeMin,
       difficulty: payload.difficulty,
-      priority: payload.priority,
-      ...(payload.reminderTime ? { reminderTime: payload.reminderTime } : {}),
-      privacy: payload.privacy,
-      status: 'active' as const,
-      ...(payload.stackedAfterId ? { stackedAfterId: payload.stackedAfterId } : {}),
+      privacy: 'private',
+      status: 'active',
       currentStreak: 0,
       bestStreak: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     };
+    if (payload.selectedDays && payload.selectedDays.length > 0) {
+      data.selectedDays = payload.selectedDays
+        .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+        .slice(0, 7);
+    }
+    if (payload.weeklyTarget !== undefined) {
+      const wt = Number(payload.weeklyTarget);
+      if (Number.isFinite(wt)) {
+        data.weeklyTarget = Math.max(1, Math.min(7, Math.round(wt)));
+      }
+    }
+    if (payload.reminderTime) {
+      data.reminderTime = payload.reminderTime.trim().slice(0, 16);
+    }
 
     try {
-      await setDoc(doc(db, 'habits', id), {
-        ...docBody,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setHabits((prev) => [{ id, ...docBody }, ...prev]);
-      showToast('Habit saved with explicit measurable target.');
+      await setDoc(doc(db, 'habits', id), data);
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `habits/${id}`);
     }
   };
 
-  const handleUpdateHabit = async (habit: HabitItem, payload: HabitFormPayload) => {
+  const handleUpdateHabit = async (habit: HabitItem, updates: Partial<HabitItem>) => {
+    const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.title !== undefined) clean.title = updates.title.trim().slice(0, 140) || habit.title;
+    if (updates.category !== undefined) clean.category = updates.category.trim().slice(0, 40) || habit.category;
+    if (updates.habitMode !== undefined) clean.habitMode = updates.habitMode;
+    if (updates.scheduleType !== undefined) clean.scheduleType = updates.scheduleType;
+    if (updates.selectedDays !== undefined) {
+      clean.selectedDays = updates.selectedDays
+        .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+        .slice(0, 7);
+    }
+    if (updates.weeklyTarget !== undefined && Number.isFinite(updates.weeklyTarget)) {
+      clean.weeklyTarget = Math.max(1, Math.min(7, Math.round(updates.weeklyTarget)));
+    }
+    const nextTarget =
+      updates.targetValue !== undefined && Number.isFinite(updates.targetValue)
+        ? Math.max(1, Math.min(100000, updates.targetValue))
+        : habit.targetValue;
+    if (updates.targetValue !== undefined) clean.targetValue = nextTarget;
+    if (updates.unit !== undefined) clean.unit = updates.unit.trim().slice(0, 32) || 'sessions';
+    if (updates.minCompletion !== undefined && Number.isFinite(updates.minCompletion)) {
+      clean.minCompletion = Math.max(0, Math.min(nextTarget, updates.minCompletion));
+    }
+    if (updates.difficulty !== undefined) clean.difficulty = updates.difficulty;
+    if (updates.reminderTime !== undefined) clean.reminderTime = updates.reminderTime.trim().slice(0, 16);
+    if (updates.status !== undefined) clean.status = updates.status;
+
     try {
-      await updateDoc(doc(db, 'habits', habit.id), {
-        title: payload.title,
-        category: payload.category,
-        habitMode: payload.habitMode,
-        scheduleType: payload.scheduleType,
-        selectedDays: payload.scheduleType === 'selected_days' ? payload.selectedDays : [],
-        weeklyTarget: payload.scheduleType === 'flexible_weekly' ? payload.weeklyTarget : 3,
-        startDate: payload.startDate || '',
-        endDate: payload.endDate || '',
-        targetValue: payload.targetValue,
-        unit: payload.unit,
-        minCompletion: payload.minCompletion,
-        difficulty: payload.difficulty,
-        priority: payload.priority,
-        reminderTime: payload.reminderTime || '',
-        privacy: payload.privacy,
-        stackedAfterId: payload.stackedAfterId || '',
-        updatedAt: serverTimestamp(),
-      });
-      setHabits((prev) =>
-        prev.map((h) =>
-          h.id === habit.id
-            ? {
-                ...h,
-                ...payload,
-                selectedDays:
-                  payload.scheduleType === 'selected_days' ? payload.selectedDays : undefined,
-                weeklyTarget:
-                  payload.scheduleType === 'flexible_weekly' ? payload.weeklyTarget : undefined,
-              }
-            : h
-        )
-      );
-      showToast('Habit updated.');
+      await updateDoc(doc(db, 'habits', habit.id), clean);
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `habits/${habit.id}`);
-    }
-  };
-
-  const handleUpdateHabitStatus = async (
-    habitId: string,
-    status: 'active' | 'paused' | 'archived'
-  ) => {
-    try {
-      await updateDoc(doc(db, 'habits', habitId), {
-        status,
-        updatedAt: serverTimestamp(),
-      });
-      setHabits((prev) => prev.map((h) => (h.id === habitId ? { ...h, status } : h)));
-      showToast(`Habit ${status}.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `habits/${habitId}`);
     }
   };
 
   const handleDeleteHabit = async (habitId: string) => {
     try {
       await deleteDoc(doc(db, 'habits', habitId));
-      setHabits((prev) => prev.filter((h) => h.id !== habitId));
-      showToast('Habit deleted.');
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `habits/${habitId}`);
     }
   };
 
-  const handleCreateRoutine = async (title: string, habitIds: string[], reminderTime: string) => {
-    if (!profile) return;
-    const id = sanitizeId(`routine_${profile.uid}_${Date.now()}`);
-    try {
-      await setDoc(doc(db, 'routines', id), {
-        ownerId: profile.uid,
-        title,
-        habitIds,
-        ...(reminderTime ? { reminderTime } : {}),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setRoutines((prev) => [
-        { id, ownerId: profile.uid, title, habitIds, reminderTime },
-        ...prev,
-      ]);
-      showToast('Habit routine created.');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `routines/${id}`);
-    }
-  };
-
-  const handleUpdateRoutineOrder = async (routine: RoutineItem, nextHabitIds: string[]) => {
-    try {
-      await updateDoc(doc(db, 'routines', routine.id), {
-        habitIds: nextHabitIds,
-        updatedAt: serverTimestamp(),
-      });
-      setRoutines((prev) =>
-        prev.map((r) => (r.id === routine.id ? { ...r, habitIds: nextHabitIds } : r))
-      );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `routines/${routine.id}`);
-    }
-  };
-
-  const handleUpdateRoutine = async (
-    routine: RoutineItem,
-    updates: { title: string; habitIds: string[]; reminderTime: string }
+  const handleLogHabit = async (
+    habit: HabitItem,
+    value: number,
+    explicitStatus?: CheckInStatus,
+    source: 'manual' | 'offline_sync' = 'manual',
+    dateKey: string = todayDateKey()
   ) => {
-    try {
-      await updateDoc(doc(db, 'routines', routine.id), {
-        title: updates.title,
-        habitIds: updates.habitIds,
-        reminderTime: updates.reminderTime,
-        updatedAt: serverTimestamp(),
+    if (!fbUser || !profile) return;
+    const safeDateKey = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(dateKey) ? dateKey : todayDateKey();
+    const safeValue = Number.isFinite(value) ? Math.max(0, Math.min(100000, value)) : 0;
+    const safeUnit = (habit.unit || 'sessions').trim().slice(0, 32) || 'sessions';
+    const status: CheckInStatus = explicitStatus || evaluateCheckInStatus(habit, safeValue);
+    const docId = `${fbUser.uid}_${habit.id}_${safeDateKey}`
+      .replace(/[^a-zA-Z0-9_\-]/g, '_')
+      .slice(0, 128);
+
+    // Queue locally if offline
+    if (!isOnline && source !== 'offline_sync') {
+      const next = saveOfflineCheckInDraft({
+        id: docId,
+        ownerId: fbUser.uid,
+        habitId: habit.id,
+        habitTitle: habit.title,
+        dateKey: safeDateKey,
+        value: safeValue,
+        unit: safeUnit,
+        status,
+        queuedAt: new Date().toISOString(),
       });
-      setRoutines((prev) =>
-        prev.map((r) => (r.id === routine.id ? { ...r, ...updates } : r))
-      );
-      showToast('Routine updated.');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `routines/${routine.id}`);
+      setOfflineQueue(next);
+      triggerBurst({ kind: 'action' });
+      return;
     }
-  };
 
-  const handleDeleteRoutine = async (routineId: string) => {
+    if (inFlightCheckinsRef.current.has(docId)) return;
+    inFlightCheckinsRef.current.add(docId);
+
     try {
-      await deleteDoc(doc(db, 'routines', routineId));
-      setRoutines((prev) => prev.filter((r) => r.id !== routineId));
-      showToast('Routine deleted.');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `routines/${routineId}`);
-    }
-  };
+      const isPositive = status === 'completed' || status === 'partial';
+      const rawXp = isPositive ? getHabitXpValue(habit.difficulty, status === 'partial') : 0;
+      const rawCoins = isPositive ? 5 : 0;
+      let xpAwarded = 0;
+      let coinsAwarded = 0;
 
-  const performHabitCheckIn = useCallback(
-    async (
-      habit: HabitItem,
-      value: number,
-      dateKey: string,
-      isRest = false,
-      source: CheckInRecord['source'] = 'manual'
-    ): Promise<boolean> => {
-      if (!profile) return false;
-      const status = isRest ? 'rest' : evaluateCheckInStatus(habit, value);
-      const checkinId = sanitizeId(`${profile.uid}_${habit.id}_${dateKey}`);
-
-      // Rule #14: Save locally when offline for duplicate-safe sync later
-      if (!navigator.onLine) {
-        const nextQ = saveOfflineCheckInDraft({
-          id: checkinId,
-          ownerId: profile.uid,
-          habitId: habit.id,
-          habitTitle: habit.title,
-          dateKey,
-          value,
-          unit: habit.unit,
-          status,
-          queuedAt: new Date().toISOString(),
+      if (rawXp > 0) {
+        const xpRes = await awardActivityXpOnce({
+          uid: fbUser.uid,
+          sourceType: 'habit_checkin',
+          sourceId: `${habit.id}_${safeDateKey}`,
+          rawXp,
+          rawCoins,
+          reason: `Habit check-in: ${habit.title}`,
+          dateKey: safeDateKey,
+          currentXp: profile.xp || 0,
+          currentCoins: profile.coins || 0,
+          dailyXpUsed,
         });
-        setOfflineQueue(nextQ);
-        showToast('Saved offline. Check-in will sync cleanly when connection returns.');
-        return true;
+        xpAwarded = Math.max(0, Math.min(250, xpRes.xpDelta));
+        coinsAwarded = Math.max(0, xpRes.coinsDelta);
       }
 
-      const ref = doc(db, 'checkins', checkinId);
-      let existingSnap;
+      const ref = doc(db, 'checkins', docId);
       try {
-        existingSnap = await getDoc(ref);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.GET, `checkins/${checkinId}`);
-      }
-
-      let updatedRecord: CheckInRecord;
-
-      if (existingSnap.exists()) {
-        const prev = existingSnap.data() as CheckInRecord;
-        const editEntry: CheckInEditRecord = {
-          editedAt: new Date().toISOString(),
-          prevValue: prev.value,
-          newValue: value,
-          prevStatus: prev.status,
-          newStatus: status,
-        };
-        const nextEditHistory = [...(prev.editHistory || []), editEntry].slice(-20);
-
-        try {
-          await updateDoc(ref, {
-            status,
-            value,
-            xpAwarded: typeof prev.xpAwarded === 'number' ? prev.xpAwarded : 0,
-            editHistory: nextEditHistory,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `checkins/${checkinId}`);
-        }
-        updatedRecord = {
-          ...prev,
-          id: checkinId,
-          status,
-          value,
-          editHistory: nextEditHistory,
-        };
-        showToast(`Updated check-in for ${habit.title} (edit recorded in history).`);
-      } else {
-        try {
-          await setDoc(ref, {
-            ownerId: profile.uid,
-            habitId: habit.id,
-            dateKey,
-            status,
-            value,
-            unit: habit.unit,
-            source,
-            xpAwarded: 0,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `checkins/${checkinId}`);
-        }
-
-        let awardedXp = 0;
-        if (status === 'completed' || status === 'partial') {
-          const today = todayDateKey();
-          const dailyUsed = getDailyXpEarned(xpLedger, today);
-          const rawXp = getHabitXpValue(habit.difficulty, status === 'partial');
-          const rawCoins = status === 'completed' ? 8 : 4;
-
-          const xpRes = await awardActivityXpOnce({
-            uid: profile.uid,
-            sourceType: 'habit_checkin',
-            sourceId: checkinId,
-            rawXp,
-            rawCoins,
-            reason: `${habit.title} (${value} ${habit.unit})`,
-            dateKey: today,
-            currentXp: profile.xp || 0,
-            currentCoins: profile.coins || 0,
-            dailyXpUsed: dailyUsed,
-          });
-          if (xpRes.awarded) {
-            awardedXp = xpRes.xpDelta;
-            try {
-              await updateDoc(ref, {
-                xpAwarded: awardedXp,
-                updatedAt: serverTimestamp(),
-              });
-            } catch (err) {
-              handleFirestoreError(err, OperationType.UPDATE, `checkins/${checkinId}`);
-            }
-            setProfile((p) =>
-              p
-                ? {
-                    ...p,
-                    xp: xpRes.nextXp ?? (p.xp || 0) + xpRes.xpDelta,
-                    weeklyXp: xpRes.nextWeeklyXp ?? (p.weeklyXp || 0) + xpRes.xpDelta,
-                    monthlyXp: xpRes.nextMonthlyXp ?? (p.monthlyXp || 0) + xpRes.xpDelta,
-                    coins: xpRes.nextCoins ?? (p.coins || 0) + xpRes.coinsDelta,
-                    level: xpRes.nextLevel ?? Math.floor(((p.xp || 0) + xpRes.xpDelta) / 150) + 1,
-                  }
-                : p
-            );
-            setXpLedger((prev) => [
+        await runTransaction(db, async (tx) => {
+          const existingSnap = await tx.get(ref);
+          if (existingSnap.exists()) {
+            const prev = existingSnap.data() as CheckInRecord;
+            const prevHistory = Array.isArray(prev.editHistory) ? prev.editHistory : [];
+            const nextHistory = [
+              ...prevHistory.slice(-18),
               {
-                id: sanitizeId(`${profile.uid}_habit_checkin_${checkinId}`),
-                ownerId: profile.uid,
-                sourceType: 'habit_checkin',
-                sourceId: checkinId,
-                xpDelta: xpRes.xpDelta,
-                coinsDelta: xpRes.coinsDelta,
-                reason: `${habit.title} (${value} ${habit.unit})`,
-                dateKey: today,
+                editedAt: new Date().toISOString(),
+                prevValue: Number.isFinite(prev.value) ? prev.value : 0,
+                newValue: safeValue,
+                prevStatus: prev.status,
+                newStatus: status,
               },
-              ...prev,
-            ]);
-            setLastXpGain({
-              id: Date.now(),
-              xp: xpRes.xpDelta,
-              coins: xpRes.coinsDelta,
-              label: habit.title,
+            ];
+            const prevXp = Number.isFinite(prev.xpAwarded) ? prev.xpAwarded : 0;
+            tx.update(ref, {
+              status,
+              value: safeValue,
+              xpAwarded: Math.min(250, Math.max(prevXp, xpAwarded)),
+              editHistory: nextHistory,
+              updatedAt: serverTimestamp(),
             });
-            showToast(`${habit.title} logged · +${xpRes.xpDelta} XP & +${xpRes.coinsDelta} coins`);
           } else {
-            showToast(`${habit.title} logged (daily XP cap ${DAILY_XP_CAP} reached).`);
+            tx.set(ref, {
+              ownerId: fbUser.uid,
+              habitId: habit.id,
+              dateKey: safeDateKey,
+              status,
+              value: safeValue,
+              unit: safeUnit,
+              source,
+              xpAwarded,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
           }
-        } else if (status === 'rest') {
-          showToast(`Planned rest day recorded for ${habit.title}. Streak protected.`);
-        }
-
-        updatedRecord = {
-          id: checkinId,
-          ownerId: profile.uid,
-          habitId: habit.id,
-          dateKey,
-          status,
-          value,
-          unit: habit.unit,
-          source,
-          xpAwarded: awardedXp,
-        };
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `checkins/${docId}`);
       }
 
-      const nextCheckins = [
-        ...checkins.filter((c) => c.id !== checkinId),
-        updatedRecord,
+      // Recompute streaks and persist
+      const syntheticRecord: CheckInRecord = {
+        id: docId,
+        ownerId: fbUser.uid,
+        habitId: habit.id,
+        dateKey: safeDateKey,
+        status,
+        value: safeValue,
+        unit: safeUnit,
+        source,
+        xpAwarded,
+      };
+      const habitHistory = [
+        ...checkins.filter((c) => c.habitId === habit.id && c.dateKey !== safeDateKey),
+        syntheticRecord,
       ];
-      setCheckins(nextCheckins);
+      const nextStreaks = calculateHabitStreaks(habit, habitHistory, todayDateKey());
 
-      // Rule #11: Recompute streaks protecting rest and unscheduled days
-      const habitCheckins = nextCheckins.filter((c) => c.habitId === habit.id);
-      const { currentStreak, bestStreak } = calculateHabitStreaks(habit, habitCheckins);
       try {
         await updateDoc(doc(db, 'habits', habit.id), {
-          currentStreak,
-          bestStreak,
+          currentStreak: nextStreaks.currentStreak,
+          bestStreak: nextStreaks.bestStreak,
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `habits/${habit.id}`);
       }
-      setHabits((prev) =>
-        prev.map((h) => (h.id === habit.id ? { ...h, currentStreak, bestStreak } : h))
-      );
 
-      let updatedProfile = profile;
-      if (bestStreak > (profile.streakBest || 0)) {
+      if (nextStreaks.bestStreak > (profile.streakBest || 0)) {
         try {
-          await updateDoc(doc(db, 'users', profile.uid), {
-            streakBest: bestStreak,
+          await updateDoc(doc(db, 'users', fbUser.uid), {
+            streakBest: nextStreaks.bestStreak,
             updatedAt: serverTimestamp(),
           });
         } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
+          handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}`);
         }
-        updatedProfile = { ...profile, streakBest: bestStreak };
-        setProfile(updatedProfile);
       }
 
-      if (
-        (status === 'completed' || status === 'partial') &&
-        [7, 14, 21, 30, 50, 100].includes(currentStreak) &&
-        currentStreak > (habit.currentStreak || 0)
-      ) {
-        setShareStoryPayload({
-          kind: 'streak',
-          title: `${currentStreak}-Day ${habit.title} Streak`,
-          subtitle: 'Habit Milestone Unlocked',
-          statLabel: 'CONSISTENT DAYS',
-          statValue: `${currentStreak} DAYS`,
-          footerLabel: 'Keep building daily habits on StrideCampus',
-          displayName: updatedProfile.displayName,
-          username: updatedProfile.username,
-          collegeName: updatedProfile.collegeName,
-          avatarId: updatedProfile.avatarId,
-          photoDataUrl: updatedProfile.photoDataUrl,
-          level: updatedProfile.level,
-          xp: updatedProfile.xp,
-          inviteUrl: typeof window !== 'undefined' ? window.location.origin : '',
+      const prevLevel = computeLevelFromXp(profile.xp || 0);
+      let unlockedBadge = false;
+      if (isPositive) {
+        unlockedBadge =
+          (await maybeUnlockBadge(fbUser.uid, 'first_step', 'First Check-In', profile.badges)) ||
+          unlockedBadge;
+        if (nextStreaks.currentStreak >= 7) {
+          unlockedBadge =
+            (await maybeUnlockBadge(
+              fbUser.uid,
+              'streak_7',
+              '7-Day Consistency',
+              profile.badges
+            )) || unlockedBadge;
+        }
+        if (nextStreaks.bestStreak >= 30) {
+          unlockedBadge =
+            (await maybeUnlockBadge(
+              fbUser.uid,
+              'streak_30',
+              '30-Day Mastery',
+              profile.badges
+            )) || unlockedBadge;
+        }
+      }
+
+      if (source !== 'offline_sync') {
+        triggerBurst({
+          kind: status === 'rest' ? 'action' : 'habit',
+          xpDelta: xpAwarded,
+          coinsDelta: coinsAwarded,
         });
+        if (!unlockedBadge && xpAwarded > 0) {
+          const nextLevel = computeLevelFromXp((profile.xp || 0) + xpAwarded);
+          if (nextLevel > prevLevel) {
+            triggerMilestone({
+              kind: 'level_up',
+              title: `Level ${nextLevel} Reached`,
+              subtitle: 'Level Up',
+              xpDelta: xpAwarded,
+            });
+          }
+        }
       }
-
-      await evaluateBadges(
-        updatedProfile,
-        nextCheckins,
-        tasks,
-        participations,
-        source === 'routine'
-      );
-      return true;
-    },
-    [profile, xpLedger, checkins, tasks, participations, evaluateBadges, showToast]
-  );
-
-  const handleLogHabit = async (
-    habit: HabitItem,
-    value: number,
-    dateKey: string,
-    isRest = false
-  ) => {
-    await performHabitCheckIn(habit, value, dateKey, isRest, 'manual');
-  };
-
-  // Rule #3: Completing a routine never creates duplicate habit completions
-  const handleRunRoutine = async (routine: RoutineItem) => {
-    if (!profile) return;
-    const today = todayDateKey();
-    let loggedCount = 0;
-    for (const hid of routine.habitIds) {
-      const habit = habits.find((h) => h.id === hid);
-      if (!habit || habit.status !== 'active') continue;
-      const existingToday = checkins.find(
-        (c) => c.habitId === hid && c.dateKey === today && (c.status === 'completed' || c.status === 'partial')
-      );
-      if (existingToday) continue; // Skip already logged habits!
-      await performHabitCheckIn(habit, habit.targetValue, today, false, 'routine');
-      loggedCount += 1;
-    }
-    if (loggedCount === 0) {
-      showToast('All steps in this routine were already completed today.');
+    } finally {
+      inFlightCheckinsRef.current.delete(docId);
     }
   };
 
-  // Rule #14: Sync Offline Queue safely
-  const handleSyncOfflineQueue = async () => {
-    if (!navigator.onLine || offlineQueue.length === 0) return;
+  // Sync offline queue
+  const handleSyncOfflineQueue = useCallback(async () => {
+    if (!fbUser || !isOnline) return;
+    const drafts = getOfflineQueue().filter((d) => d.ownerId === fbUser.uid);
+    if (drafts.length === 0) return;
+    setSyncingOffline(true);
     const syncedIds: string[] = [];
-    let failedCount = 0;
     try {
-      for (const draft of offlineQueue) {
+      for (const draft of drafts) {
         const habit = habits.find((h) => h.id === draft.habitId);
         if (!habit) {
           syncedIds.push(draft.id);
           continue;
         }
         try {
-          const ok = await performHabitCheckIn(
-            habit,
-            draft.value,
-            draft.dateKey,
-            draft.status === 'rest',
-            'offline_sync'
-          );
-          if (ok) {
-            syncedIds.push(draft.id);
-          } else {
-            failedCount += 1;
-          }
+          await handleLogHabit(habit, draft.value, draft.status, 'offline_sync', draft.dateKey);
+          syncedIds.push(draft.id);
         } catch {
-          failedCount += 1;
+          // keep failed item in queue for next retry
         }
       }
-      if (syncedIds.length > 0 && failedCount === 0) {
-        showToast(`Synchronised ${syncedIds.length} offline check-in(s) safely.`);
-      } else if (syncedIds.length > 0 && failedCount > 0) {
-        showToast(
-          `Synchronised ${syncedIds.length} offline check-in(s); ${failedCount} remain queued.`,
-          'error'
-        );
-      } else if (failedCount > 0) {
-        showToast('Unable to synchronise offline check-ins. Will retry when ready.', 'error');
+      if (syncedIds.length > 0) {
+        const remaining = clearOfflineQueueIds(syncedIds);
+        setOfflineQueue(remaining);
+        triggerBurst({ kind: 'habit' });
       }
     } finally {
-      if (syncedIds.length > 0) {
-        setOfflineQueue(clearOfflineQueueIds(syncedIds));
-      }
+      setSyncingOffline(false);
     }
-  };
+  }, [fbUser, isOnline, habits]);
 
-  // --- Engine 3: Challenges & Verification (CHL-01..22, VER-01..11) ---
-  const handleCreateChallenge = async (payload: {
-    title: string;
-    description: string;
-    category: string;
-    targetValue: number;
-    unit: string;
-    durationDays: number;
-    visibility: 'public' | 'private';
-    verificationType: VerificationType;
-    rulesSummary: string;
-    creatorRole: ChallengeCreatorRole;
-    maxParticipants: number;
-    featured?: boolean;
-    seasonTag?: string;
-  }) => {
-    if (!profile) return;
-    const id = sanitizeId(`chl_${profile.uid}_${Date.now()}`);
-    const inviteCode =
-      payload.visibility === 'private'
-        ? `SC${Math.random().toString(36).slice(2, 7).toUpperCase()}`
-        : undefined;
-    const today = todayDateKey();
-
-    const docBody = {
-      creatorId: profile.uid,
-      creatorRole: payload.creatorRole,
-      title: payload.title,
-      ...(payload.description ? { description: payload.description } : {}),
-      category: payload.category,
-      targetValue: payload.targetValue,
-      unit: payload.unit,
-      durationDays: payload.durationDays,
-      startDate: today,
-      visibility: payload.visibility,
-      ...(inviteCode ? { inviteCode } : {}),
-      maxParticipants: payload.maxParticipants,
-      verificationType: payload.verificationType,
-      rulesSummary: payload.rulesSummary,
-      ...(payload.creatorRole === 'organiser' && profile.collegeId
-        ? { collegeId: profile.collegeId }
-        : {}),
-      ...(payload.featured ? { featured: true } : {}),
-      ...(payload.seasonTag ? { seasonTag: payload.seasonTag } : {}),
-      status: 'active' as const,
-      participantCount: 0,
-    };
-
-    try {
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'challenges', id), {
-        ...docBody,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      if (inviteCode) {
-        batch.set(doc(db, 'challengeCodes', inviteCode), {
-          challengeId: id,
-          creatorId: profile.uid,
-          createdAt: serverTimestamp(),
-        });
-      }
-      await batch.commit();
-      setChallenges((prev) => [{ id, ...docBody }, ...prev]);
-      showToast('Challenge published.');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `challenges/${id}`);
+  useEffect(() => {
+    if (isOnline && fbUser && profile && offlineQueue.length > 0 && habits.length > 0) {
+      void handleSyncOfflineQueue();
     }
-  };
+  }, [isOnline, fbUser?.uid, profile?.uid, habits.length]);
 
-  const handleJoinChallenge = async (ch: ChallengeItem) => {
-    if (!profile) return;
-    const partId = sanitizeId(`${ch.id}_${profile.uid}`);
-    const chRef = doc(db, 'challenges', ch.id);
+  // --- CHALLENGE HANDLERS (V1 PERSONAL CHALLENGES) ---
+  const handleJoinChallenge = async (challenge: ChallengeItem) => {
+    if (!fbUser || !profile) return;
+    const chRef = doc(db, 'challenges', challenge.id);
+    const partId = `${challenge.id}_${fbUser.uid}`;
     const partRef = doc(db, 'challengeParticipants', partId);
 
     try {
-      const outcome = await runTransaction(db, async (tx) => {
-        const [partSnap, chSnap] = await Promise.all([tx.get(partRef), tx.get(chRef)]);
-        if (partSnap.exists()) {
-          return { joined: false as const, reason: 'already_joined' as const };
-        }
-        if (!chSnap.exists()) {
-          return { joined: false as const, reason: 'not_found' as const };
-        }
-        const chData = chSnap.data() as ChallengeItem;
-        if (chData.status === 'flagged') {
-          return { joined: false as const, reason: 'flagged' as const };
-        }
-        const currentCount = Number(chData.participantCount || 0);
-        const maxParticipants = Number(chData.maxParticipants || 10000);
-        if (currentCount >= maxParticipants) {
-          return { joined: false as const, reason: 'full' as const };
-        }
-
+      await runTransaction(db, async (tx) => {
+        const [chSnap, partSnap] = await Promise.all([tx.get(chRef), tx.get(partRef)]);
+        if (!chSnap.exists() || partSnap.exists()) return;
+        const currentCount = Number(chSnap.data().participantCount) || 0;
         tx.set(partRef, {
-          challengeId: ch.id,
-          userId: profile.uid,
+          challengeId: challenge.id,
+          userId: fbUser.uid,
           displayName: profile.displayName,
           username: profile.username,
           progressValue: 0,
@@ -1981,459 +1493,615 @@ export default function App() {
           participantCount: currentCount + 1,
           updatedAt: serverTimestamp(),
         });
-        return { joined: true as const, nextCount: currentCount + 1 };
       });
-
-      if (!outcome.joined) {
-        if (outcome.reason === 'already_joined') {
-          showToast('You have already joined this challenge.');
-        } else if (outcome.reason === 'full') {
-          showToast('This challenge has reached its participant limit.', 'error');
-        } else {
-          showToast('This challenge is currently unavailable.', 'error');
-        }
-        return;
-      }
-
-      const nextParts: ChallengeParticipant[] = [
-        ...participations,
-        {
-          id: partId,
-          challengeId: ch.id,
-          userId: profile.uid,
-          displayName: profile.displayName,
-          username: profile.username,
-          progressValue: 0,
-          completed: false,
-        },
-      ];
-      setParticipations(nextParts);
-      setChallenges((prev) =>
-        prev.map((c) => (c.id === ch.id ? { ...c, participantCount: outcome.nextCount } : c))
-      );
-      showToast(`Joined "${ch.title}".`);
-      await evaluateBadges(profile, checkins, tasks, nextParts, false);
+      await maybeUnlockBadge(fbUser.uid, 'challenge_runner', 'Challenge Explorer', profile.badges);
+      triggerBurst({ kind: 'challenge' });
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `challengeParticipants/${partId}`);
+      handleFirestoreError(err, OperationType.WRITE, `challengeParticipants/${partId}`);
     }
   };
 
-  const handleLeaveChallenge = async (ch: ChallengeItem) => {
-    if (!profile) return;
-    const partId = sanitizeId(`${ch.id}_${profile.uid}`);
-    const chRef = doc(db, 'challenges', ch.id);
+  const handleCreateChallenge = async (payload: {
+    title: string;
+    description: string;
+    category: string;
+    targetValue: number;
+    unit: string;
+    durationDays: number;
+    rulesSummary: string;
+  }) => {
+    if (!fbUser || !profile) return;
+    const id = makeId('chl');
+    const newChallenge: ChallengeItem = {
+      id,
+      creatorId: fbUser.uid,
+      creatorRole: isAdminUser ? 'platform' : 'student',
+      title: payload.title,
+      description: payload.description,
+      category: payload.category,
+      targetValue: payload.targetValue,
+      unit: payload.unit,
+      durationDays: payload.durationDays,
+      visibility: 'public',
+      verificationType: 'self',
+      rulesSummary: payload.rulesSummary,
+      status: 'active',
+      participantCount: 0,
+    };
+
+    try {
+      await setDoc(doc(db, 'challenges', id), {
+        creatorId: newChallenge.creatorId,
+        creatorRole: newChallenge.creatorRole,
+        title: newChallenge.title,
+        description: newChallenge.description,
+        category: newChallenge.category,
+        targetValue: newChallenge.targetValue,
+        unit: newChallenge.unit,
+        durationDays: newChallenge.durationDays,
+        visibility: 'public',
+        verificationType: 'self',
+        rulesSummary: newChallenge.rulesSummary,
+        status: 'active',
+        participantCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await handleJoinChallenge(newChallenge);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `challenges/${id}`);
+    }
+  };
+
+  const handleLeaveChallenge = async (challenge: ChallengeItem) => {
+    if (!fbUser) return;
+    const chRef = doc(db, 'challenges', challenge.id);
+    const partId = `${challenge.id}_${fbUser.uid}`;
     const partRef = doc(db, 'challengeParticipants', partId);
 
     try {
-      const nextCount = await runTransaction(db, async (tx) => {
-        const [partSnap, chSnap] = await Promise.all([tx.get(partRef), tx.get(chRef)]);
-        if (!partSnap.exists()) {
-          return ch.participantCount;
-        }
-        const currentCount = chSnap.exists()
-          ? Number((chSnap.data() as ChallengeItem).participantCount || 0)
-          : ch.participantCount;
-        const updatedCount = Math.max(0, currentCount - 1);
+      await runTransaction(db, async (tx) => {
+        const [chSnap, partSnap] = await Promise.all([tx.get(chRef), tx.get(partRef)]);
+        if (!partSnap.exists()) return;
         tx.delete(partRef);
-        if (chSnap.exists() && currentCount > 0) {
+        if (chSnap.exists()) {
+          const currentCount = Number(chSnap.data().participantCount) || 0;
           tx.update(chRef, {
-            participantCount: updatedCount,
+            participantCount: currentCount > 0 ? currentCount - 1 : 0,
             updatedAt: serverTimestamp(),
           });
         }
-        return updatedCount;
       });
-      setParticipations((prev) => prev.filter((p) => p.id !== partId));
-      setChallenges((prev) =>
-        prev.map((c) => (c.id === ch.id ? { ...c, participantCount: nextCount } : c))
-      );
-      showToast(`Left "${ch.title}".`);
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `challengeParticipants/${partId}`);
     }
   };
 
   const handleLogChallengeProgress = async (
-    ch: ChallengeItem,
-    delta: number,
-    evidenceNote?: string,
-    evidenceUrl?: string,
-    verifierId?: string,
-    verifierName?: string
+    challenge: ChallengeItem,
+    participation: ChallengeParticipant,
+    incrementVal: number
   ) => {
-    if (!profile) return;
-    if (
-      (ch.verificationType === 'evidence' || ch.verificationType === 'organiser') &&
-      !evidenceNote?.trim() &&
-      !evidenceUrl
-    ) {
-      showToast('This challenge requires an evidence note or photo proof.', 'error');
-      return;
-    }
-    if (ch.verificationType === 'friend' && !verifierId) {
-      showToast('Select a connected friend to verify this progress check.', 'error');
-      return;
-    }
-
-    const partId = sanitizeId(`${ch.id}_${profile.uid}`);
-    const current = participations.find((p) => p.id === partId);
-    if (!current) return;
-
-    const nextProgress = current.progressValue + delta;
-    const isCompleted = nextProgress >= ch.targetValue;
-    const flaggedSuspicious = delta >= ch.targetValue && ch.durationDays >= 7;
+    if (!fbUser || !profile) return;
+    const nextValue = Math.min(
+      challenge.targetValue * 2,
+      (participation.progressValue || 0) + Math.max(1, incrementVal)
+    );
+    const reachedTarget = nextValue >= challenge.targetValue;
 
     try {
-      await updateDoc(doc(db, 'challengeParticipants', partId), {
-        progressValue: nextProgress,
-        completed: isCompleted,
+      await updateDoc(doc(db, 'challengeParticipants', participation.id), {
+        progressValue: nextValue,
+        completed: reachedTarget,
         updatedAt: serverTimestamp(),
       });
-      const nextParts = participations.map((p) =>
-        p.id === partId ? { ...p, progressValue: nextProgress, completed: isCompleted } : p
-      );
-      setParticipations(nextParts);
 
-      if (evidenceNote?.trim() || evidenceUrl || verifierId) {
-        const subId = sanitizeId(`sub_${profile.uid}_${ch.id}_${Date.now()}`);
-        await setDoc(doc(db, 'verificationSubmissions', subId), {
-          userId: profile.uid,
-          challengeId: ch.id,
-          challengeTitle: ch.title,
-          evidenceNote: (evidenceNote || 'Friend verification requested').trim(),
-          ...(evidenceUrl ? { evidenceUrl } : {}),
-          ...(verifierId ? { verifierId } : {}),
-          ...(verifierName ? { verifierName } : {}),
-          flaggedSuspicious,
-          status: 'pending',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        setSubmissions((prev) => [
-          {
-            id: subId,
-            userId: profile.uid,
-            challengeId: ch.id,
-            challengeTitle: ch.title,
-            evidenceNote: (evidenceNote || 'Friend verification requested').trim(),
-            evidenceUrl,
-            verifierId,
-            verifierName,
-            flaggedSuspicious,
-            status: 'pending',
-          },
-          ...prev,
-        ]);
-      }
-
-      if (isCompleted && !current.completed) {
-        const today = todayDateKey();
-        const res = await awardActivityXpOnce({
-          uid: profile.uid,
+      if (reachedTarget && !participation.completed) {
+        const xpRes = await awardActivityXpOnce({
+          uid: fbUser.uid,
           sourceType: 'challenge_complete',
-          sourceId: ch.id,
+          sourceId: challenge.id,
           rawXp: 60,
-          rawCoins: 25,
-          reason: `Completed challenge: ${ch.title}`,
-          dateKey: today,
-          currentXp: profile.xp,
-          currentCoins: profile.coins,
-          dailyXpUsed: getDailyXpEarned(xpLedger, today),
+          rawCoins: 20,
+          reason: `Completed challenge: ${challenge.title}`,
+          dateKey: todayDateKey(),
+          currentXp: profile.xp || 0,
+          currentCoins: profile.coins || 0,
+          dailyXpUsed,
         });
-        let updatedProfile = profile;
-        if (res.awarded) {
-          updatedProfile = {
-            ...profile,
-            xp: profile.xp + res.xpDelta,
-            weeklyXp: (profile.weeklyXp || 0) + res.xpDelta,
-            monthlyXp: (profile.monthlyXp || 0) + res.xpDelta,
-            coins: profile.coins + res.coinsDelta,
-            level: Math.floor((profile.xp + res.xpDelta) / 150) + 1,
-          };
-          setProfile(updatedProfile);
-          setLastXpGain({
-            id: Date.now(),
-            xp: res.xpDelta,
-            coins: res.coinsDelta,
-            label: ch.title,
-          });
-        }
-        await evaluateBadges(updatedProfile, checkins, tasks, nextParts, false);
-        setShareStoryPayload({
+        await maybeUnlockBadge(
+          fbUser.uid,
+          'challenge_finisher',
+          'Challenge Finisher',
+          profile.badges,
+          true
+        );
+        await pushNotification(
+          fbUser.uid,
+          'challenge',
+          'Challenge Completed!',
+          `You completed "${challenge.title}"${xpRes.awarded ? ` (+${xpRes.xpDelta} XP)` : ''}.`
+        );
+        triggerBurst({
           kind: 'challenge',
-          title: ch.title,
-          subtitle: 'Challenge Completed',
-          statLabel: 'GOAL CRUSHED',
-          statValue: `${ch.targetValue} ${ch.unit}`,
-          footerLabel: 'Join this challenge room on StrideCampus',
-          displayName: updatedProfile.displayName,
-          username: updatedProfile.username,
-          collegeName: updatedProfile.collegeName,
-          avatarId: updatedProfile.avatarId,
-          photoDataUrl: updatedProfile.photoDataUrl,
-          level: updatedProfile.level,
-          xp: updatedProfile.xp,
-          inviteUrl:
-            typeof window !== 'undefined'
-              ? `${window.location.origin}/?challenge=${encodeURIComponent(ch.id)}&join=${encodeURIComponent(ch.inviteCode || ch.id)}`
-              : '',
+          xpDelta: xpRes.awarded ? xpRes.xpDelta : 0,
+          coinsDelta: xpRes.awarded ? xpRes.coinsDelta : 0,
         });
-        showToast('Challenge completed! Story card & certificate unlocked.');
+        triggerMilestone({
+          kind: 'challenge',
+          title: challenge.title,
+          subtitle: 'Challenge Completed',
+          xpDelta: xpRes.awarded ? xpRes.xpDelta : undefined,
+        });
       } else {
-        showToast(`Progress updated for "${ch.title}".`);
+        triggerBurst({ kind: 'challenge' });
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `challengeParticipants/${partId}`);
+      handleFirestoreError(err, OperationType.UPDATE, `challengeParticipants/${participation.id}`);
     }
   };
 
-  const handleLoadRoomParticipants = useCallback(async (challengeId: string) => {
-    try {
-      const snap = await getDocs(
-        query(
-          collection(db, 'challengeParticipants'),
-          where('challengeId', '==', challengeId),
-          limit(50)
-        )
-      );
-      const list: ChallengeParticipant[] = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<ChallengeParticipant, 'id'>),
-      }));
-      setRoomParticipantsMap((prev) => ({ ...prev, [challengeId]: list }));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'challengeParticipants');
-    }
-  }, []);
-
-  const handleSendChallengeNudge = async (
-    ch: ChallengeItem,
-    participant: ChallengeParticipant
-  ) => {
-    if (!profile || participant.userId === profile.uid) return;
-    const dateKey = todayDateKey();
-    const nudgeId = sanitizeId(`ndg_${ch.id}_${profile.uid}_${participant.userId}_${dateKey}`);
-    const message = `${profile.displayName} poked you to log today's progress in "${ch.title}"!`;
-    try {
-      await setDoc(doc(db, 'challengeNudges', nudgeId), {
-        challengeId: ch.id,
-        challengeTitle: ch.title,
-        senderId: profile.uid,
-        senderName: profile.displayName,
-        recipientId: participant.userId,
-        recipientName: participant.displayName,
-        dateKey,
-        message,
-        acknowledged: false,
-        createdAt: serverTimestamp(),
-      });
-      setChallengeNudges((prev) => {
-        if (prev.some((n) => n.id === nudgeId)) return prev;
-        return [
-          {
-            id: nudgeId,
-            challengeId: ch.id,
-            challengeTitle: ch.title,
-            senderId: profile.uid,
-            senderName: profile.displayName,
-            recipientId: participant.userId,
-            recipientName: participant.displayName,
-            dateKey,
-            message,
-            acknowledged: false,
-          },
-          ...prev,
-        ];
-      });
-      showToast(`Nudge sent to ${participant.displayName}!`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `challengeNudges/${nudgeId}`);
-    }
-  };
-
-  const handleJoinByInviteCode = async (code: string) => {
-    const cleaned = code.trim();
-    if (!cleaned) return;
-    try {
-      const codeKey = cleaned.toUpperCase();
-      let resolvedId: string | undefined;
-      if (/^[a-zA-Z0-9_\-]+$/.test(codeKey)) {
-        const codeDoc = await getDoc(doc(db, 'challengeCodes', codeKey));
-        if (codeDoc.exists()) {
-          resolvedId = (codeDoc.data() as { challengeId?: string }).challengeId;
-        }
-      }
-      const lookupId = resolvedId || cleaned;
-      if (!/^[a-zA-Z0-9_\-]+$/.test(lookupId)) {
-        showToast('Invalid challenge invite code format.', 'error');
-        return;
-      }
-      const chSnap = await getDoc(doc(db, 'challenges', lookupId));
-      if (!chSnap.exists()) {
-        showToast('No challenge found with that invite code.', 'error');
-        return;
-      }
-      const ch = { id: chSnap.id, ...(chSnap.data() as Omit<ChallengeItem, 'id'>) };
-      setChallenges((prev) => (prev.some((c) => c.id === ch.id) ? prev : [ch, ...prev]));
-      await handleJoinChallenge(ch);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `challenges/${cleaned}`);
-    }
-  };
-
-  const handleInviteFriendToChallenge = async (ch: ChallengeItem, friend: UserProfile) => {
-    if (!profile) return;
-    const invId = sanitizeId(`cinv_${ch.id}_${profile.uid}_${friend.uid}`);
-    try {
-      await setDoc(doc(db, 'challengeInvites', invId), {
-        challengeId: ch.id,
-        challengeTitle: ch.title,
-        ...(ch.inviteCode ? { inviteCode: ch.inviteCode } : {}),
-        senderId: profile.uid,
-        senderName: profile.displayName,
-        recipientId: friend.uid,
-        status: 'pending',
-        createdAt: serverTimestamp(),
-      });
-      showToast(`Challenge invite sent to ${friend.displayName}.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `challengeInvites/${invId}`);
-    }
-  };
-
-  const handleRespondChallengeInvite = async (inv: ChallengeInviteItem, accept: boolean) => {
-    try {
-      await updateDoc(doc(db, 'challengeInvites', inv.id), {
-        status: accept ? 'accepted' : 'declined',
-      });
-      setChallengeInvites((prev) =>
-        prev.map((item) =>
-          item.id === inv.id ? { ...item, status: accept ? 'accepted' : 'declined' } : item
-        )
-      );
-      if (accept) {
-        const ch = challenges.find((c) => c.id === inv.challengeId);
-        if (ch) {
-          await handleJoinChallenge(ch);
-        } else {
-          await handleJoinByInviteCode(inv.inviteCode || inv.challengeId);
-        }
-      } else {
-        showToast('Challenge invite declined.');
-      }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `challengeInvites/${inv.id}`);
-    }
-  };
-
-  const handleReviewPeerSubmission = async (
-    sub: VerificationSubmission,
-    status: 'approved' | 'rejected'
-  ) => {
-    if (!profile) return;
-    try {
-      await updateDoc(doc(db, 'verificationSubmissions', sub.id), {
-        status,
-        reviewedBy: profile.uid,
-        updatedAt: serverTimestamp(),
-      });
-      setPeerSubmissions((prev) =>
-        prev.map((s) => (s.id === sub.id ? { ...s, status, reviewedBy: profile.uid } : s))
-      );
-      showToast(`Friend verification ${status}.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `verificationSubmissions/${sub.id}`);
-    }
-  };
-
-  const handleReportTarget = async (
-    targetType: 'challenge' | 'submission' | 'community',
-    targetId: string,
-    reason: string
-  ) => {
-    if (!profile) return;
-    const id = sanitizeId(`rep_${profile.uid}_${Date.now()}`);
+  const handleReportChallenge = async (challenge: ChallengeItem, reason: string) => {
+    if (!fbUser) return;
+    const id = makeId('rep');
     try {
       await setDoc(doc(db, 'reports', id), {
-        reporterId: profile.uid,
-        targetType,
-        targetId,
-        reason,
+        reporterId: fbUser.uid,
+        targetType: 'challenge',
+        targetId: challenge.id,
+        reason: reason.slice(0, 500),
         status: 'open',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      setReports((prev) => [
-        { id, reporterId: profile.uid, targetType, targetId, reason, status: 'open' },
-        ...prev,
-      ]);
-      showToast('Report submitted for review.');
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `reports/${id}`);
     }
   };
 
-  const handleAppealSubmission = async (sub: VerificationSubmission, reason: string) => {
+  // --- ACCOUNT, SETTINGS, NOTIFICATIONS, SUPPORT HANDLERS ---
+  const handleUpdateProfile = async (updates: Partial<UserProfile>) => {
+    if (!fbUser) return;
+    const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.displayName !== undefined) clean.displayName = updates.displayName;
+    if (updates.username !== undefined) clean.username = updates.username;
+    if (updates.department !== undefined) clean.department = updates.department;
+    if (updates.year !== undefined) clean.year = updates.year;
+    if (updates.privacyLevel !== undefined) clean.privacyLevel = updates.privacyLevel;
     try {
-      await updateDoc(doc(db, 'verificationSubmissions', sub.id), {
-        status: 'appealed',
-        appealReason: reason,
-        updatedAt: serverTimestamp(),
-      });
-      setSubmissions((prev) =>
-        prev.map((s) => (s.id === sub.id ? { ...s, status: 'appealed', appealReason: reason } : s))
-      );
-      showToast('Appeal submitted for second review.');
+      await updateDoc(doc(db, 'users', fbUser.uid), clean);
+      triggerBurst({ kind: 'action' });
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `verificationSubmissions/${sub.id}`);
+      handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}`);
     }
   };
 
-  // --- Engine 3: Friends & Private Groups (SOC-01..SOC-16) ---
+  const handleUpdatePrivatePrefs = async (updates: {
+    accessibility?: AccessibilityPrefs;
+    notificationPrefs?: NotificationPrefs;
+    quietHours?: QuietHoursPrefs;
+    aiConsentGranted?: boolean;
+    timetableSlots?: TimetableSlot[];
+  }) => {
+    if (!fbUser) return;
+    const ref = doc(db, 'users', fbUser.uid, 'private', 'info');
+    try {
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, { ...updates, updatedAt: serverTimestamp() });
+      } else {
+        await setDoc(ref, {
+          uid: fbUser.uid,
+          email: fbUser.email || '',
+          accountStatus: 'active',
+          ...updates,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}/private/info`);
+    }
+  };
+
+  // --- FOCUS TIMER, SMART BALANCER, STREAK SHIELDS, MARKETPLACE & AI COACH ---
+  const handleOpenFocusTimer = (target?: { kind: 'task' | 'habit'; id: string }) => {
+    setFocusTarget(target || null);
+    setFocusModalOpen(true);
+  };
+
+  const handleCompleteFocusSession = async (payload: {
+    minutes: number;
+    mode: 'focus' | 'break';
+    linkedKind?: 'task' | 'habit';
+    linkedId?: string;
+    markLinkedDone: boolean;
+  }) => {
+    if (!fbUser || !profile) return;
+    const safeMinutes = Math.max(1, Math.min(180, Math.round(payload.minutes)));
+
+    if (payload.mode === 'focus') {
+      const xpVal = safeMinutes >= 45 ? 35 : safeMinutes >= 20 ? 20 : 15;
+      const coinVal = safeMinutes >= 45 ? 20 : safeMinutes >= 20 ? 10 : 8;
+
+      const xpRes = await awardActivityXpOnce({
+        uid: fbUser.uid,
+        sourceType: 'focus_session',
+        sourceId: `focus_${Date.now().toString(36)}`,
+        rawXp: xpVal,
+        rawCoins: coinVal,
+        reason: `Focus session (${safeMinutes}m)`,
+        dateKey: todayDateKey(),
+        currentXp: profile.xp || 0,
+        currentCoins: profile.coins || 0,
+        dailyXpUsed,
+      });
+
+      try {
+        const nextFocusTotal = Math.min(1000000, (profile.focusMinutes || 0) + safeMinutes);
+        await updateDoc(doc(db, 'users', fbUser.uid), {
+          focusMinutes: nextFocusTotal,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}`);
+      }
+
+      triggerBurst({
+        kind: 'action',
+        xpDelta: xpRes.awarded ? xpRes.xpDelta : 0,
+        coinsDelta: xpRes.awarded ? xpRes.coinsDelta : 0,
+      });
+    } else {
+      triggerBurst({ kind: 'action' });
+    }
+
+    if (payload.markLinkedDone && payload.linkedId) {
+      if (payload.linkedKind === 'task') {
+        const t = tasks.find((item) => item.id === payload.linkedId);
+        if (t && t.status === 'pending') {
+          await handleToggleTask(t);
+        }
+      } else if (payload.linkedKind === 'habit') {
+        const h = habits.find((item) => item.id === payload.linkedId);
+        if (h) {
+          await handleLogHabit(h, h.targetValue);
+        }
+      }
+    }
+  };
+
+  const handleBalanceOverload = async (tasksToMove: TaskItem[]) => {
+    if (!fbUser || tasksToMove.length === 0) return;
+    const today = todayDateKey();
+    const priorityScore = (p: TaskPriority) => (p === 'high' ? 3 : p === 'medium' ? 2 : 1);
+    const sorted = [...tasksToMove].sort((a, b) => priorityScore(b.priority) - priorityScore(a.priority));
+    const overflow = sorted.slice(3);
+    if (overflow.length === 0) return;
+
+    const batch = writeBatch(db);
+    overflow.forEach((task, idx) => {
+      const targetOffset = (idx % 3) + 1;
+      const nextDate = shiftDateKey(today, targetOffset);
+      const prevHist = Array.isArray(task.history) ? task.history.slice(-20) : [];
+      batch.update(doc(db, 'tasks', task.id), {
+        dueDate: nextDate,
+        history: [...prevHist, { at: new Date().toISOString(), action: `Balanced to ${nextDate}` }],
+        updatedAt: serverTimestamp(),
+      });
+    });
+    try {
+      await batch.commit();
+      triggerBurst({ kind: 'action' });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, 'tasks');
+    }
+  };
+
+  const handleProtectHabitStreak = async (habit: HabitItem) => {
+    if (!fbUser || !profile) return;
+    const today = todayDateKey();
+    const docId = `${fbUser.uid}_${habit.id}_${today}`
+      .replace(/[^a-zA-Z0-9_\-]/g, '_')
+      .slice(0, 128);
+    const userRef = doc(db, 'users', fbUser.uid);
+    const checkinRef = doc(db, 'checkins', docId);
+    const safeUnit = (habit.unit || 'sessions').trim().slice(0, 32) || 'sessions';
+
+    try {
+      const consumed = await runTransaction(db, async (tx) => {
+        const [uSnap, cSnap] = await Promise.all([tx.get(userRef), tx.get(checkinRef)]);
+        if (!uSnap.exists()) return false;
+        const freezes = Number(uSnap.data().streakFreezes) || 0;
+        if (freezes < 1) return false;
+        if (cSnap.exists()) {
+          const prev = cSnap.data() as CheckInRecord;
+          if (prev.status === 'completed' || prev.status === 'rest') {
+            return false;
+          }
+          const prevHistory = Array.isArray(prev.editHistory) ? prev.editHistory.slice(-18) : [];
+          tx.update(checkinRef, {
+            status: 'rest',
+            value: 0,
+            xpAwarded: prev.xpAwarded || 0,
+            editHistory: [
+              ...prevHistory,
+              {
+                editedAt: new Date().toISOString(),
+                prevValue: Number.isFinite(prev.value) ? prev.value : 0,
+                newValue: 0,
+                prevStatus: prev.status,
+                newStatus: 'rest',
+              },
+            ],
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.set(checkinRef, {
+            ownerId: fbUser.uid,
+            habitId: habit.id,
+            dateKey: today,
+            status: 'rest',
+            value: 0,
+            unit: safeUnit,
+            source: 'manual',
+            xpAwarded: 0,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        tx.update(userRef, {
+          streakFreezes: freezes - 1,
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      });
+
+      if (!consumed) return;
+
+      const syntheticRecord: CheckInRecord = {
+        id: docId,
+        ownerId: fbUser.uid,
+        habitId: habit.id,
+        dateKey: today,
+        status: 'rest',
+        value: 0,
+        unit: safeUnit,
+        source: 'manual',
+        xpAwarded: 0,
+      };
+      const habitHistory = [
+        ...checkins.filter((c) => c.habitId === habit.id && c.dateKey !== today),
+        syntheticRecord,
+      ];
+      const nextStreaks = calculateHabitStreaks(habit, habitHistory, today);
+      await updateDoc(doc(db, 'habits', habit.id), {
+        currentStreak: nextStreaks.currentStreak,
+        bestStreak: nextStreaks.bestStreak,
+        updatedAt: serverTimestamp(),
+      });
+      triggerBurst({ kind: 'action' });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `checkins/${docId}`);
+    }
+  };
+
+  const handleBuyStoreItem = async (item: BuiltInStoreItem) => {
+    if (!fbUser || !profile) return;
+    const userRef = doc(db, 'users', fbUser.uid);
+    try {
+      const ok = await runTransaction(db, async (tx) => {
+        const uSnap = await tx.get(userRef);
+        if (!uSnap.exists()) return false;
+        const uData = uSnap.data() as UserProfile;
+        const curCoins = Number(uData.coins) || 0;
+        if (curCoins < item.costCoins) return false;
+        const updates: Record<string, unknown> = {
+          coins: curCoins - item.costCoins,
+          updatedAt: serverTimestamp(),
+        };
+        if (item.kind === 'streak_freeze') {
+          const curFreezes = Number(uData.streakFreezes) || 0;
+          const add = Math.max(1, Math.min(3, item.freezeAmount || 1));
+          updates.streakFreezes = Math.min(20, curFreezes + add);
+        } else {
+          const prevUnlocked = Array.isArray(uData.unlockedItems) ? uData.unlockedItems : [];
+          if (prevUnlocked.includes(item.id)) return false;
+          updates.unlockedItems = [...prevUnlocked, item.id].slice(0, 50);
+          if (item.frameId) {
+            // Equip happens via separate profile update or user clicks equip
+          }
+        }
+        tx.update(userRef, updates);
+        return true;
+      });
+      if (ok) {
+        triggerBurst({ kind: 'action' });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}`);
+    }
+  };
+
+  const handleRedeemReward = async (reward: RewardItem) => {
+    if (!fbUser || !profile) return;
+    const redId = `rd_${fbUser.uid}_${reward.id}`;
+    const userRef = doc(db, 'users', fbUser.uid);
+    const redRef = doc(db, 'redemptions', redId);
+    try {
+      const ok = await runTransaction(db, async (tx) => {
+        const [uSnap, rSnap] = await Promise.all([tx.get(userRef), tx.get(redRef)]);
+        if (!uSnap.exists() || rSnap.exists()) return false;
+        const uData = uSnap.data() as UserProfile;
+        const curCoins = Number(uData.coins) || 0;
+        if (curCoins < reward.costCoins) return false;
+
+        const updates: Record<string, unknown> = {
+          coins: curCoins - reward.costCoins,
+          updatedAt: serverTimestamp(),
+        };
+        if (reward.type !== 'sponsored_reward') {
+          const prevUnlocked = Array.isArray(uData.unlockedItems) ? uData.unlockedItems : [];
+          if (!prevUnlocked.includes(reward.id)) {
+            updates.unlockedItems = [...prevUnlocked, reward.id].slice(0, 50);
+          }
+        }
+        tx.update(userRef, updates);
+        tx.set(redRef, {
+          userId: fbUser.uid,
+          rewardId: reward.id,
+          rewardTitle: reward.title.slice(0, 120),
+          costCoins: reward.costCoins,
+          fulfilmentStatus: reward.type === 'sponsored_reward' ? 'pending_verification' : 'unlocked',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      });
+      if (ok) {
+        triggerBurst({ kind: 'challenge' });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `redemptions/${redId}`);
+    }
+  };
+
+  const handleClaimQuest = async (quest: QuestDefinition) => {
+    if (!fbUser || !profile) return;
+    const today = todayDateKey();
+    const res = await awardActivityXpOnce({
+      uid: fbUser.uid,
+      sourceType: 'quest_complete',
+      sourceId: `${quest.id}_${today}`,
+      rawXp: quest.xpReward,
+      rawCoins: quest.coinReward,
+      reason: `Quest claimed: ${quest.title}`,
+      dateKey: today,
+      currentXp: profile.xp || 0,
+      currentCoins: profile.coins || 0,
+      dailyXpUsed,
+    });
+    if (res.awarded) {
+      triggerBurst({ kind: 'challenge', xpDelta: res.xpDelta, coinsDelta: res.coinsDelta });
+    }
+  };
+
+  const handleEquipAvatarFrame = async (frameId: string) => {
+    if (!fbUser) return;
+    try {
+      await updateDoc(doc(db, 'users', fbUser.uid), {
+        avatarFrame: frameId,
+        updatedAt: serverTimestamp(),
+      });
+      triggerBurst({ kind: 'action' });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}`);
+    }
+  };
+
+  // --- AI COACH, TASK BREAKDOWN & HABIT IDEAS ---
+  const callProtectedAiEndpoint = async <T,>(path: string, body: Record<string, unknown>): Promise<T> => {
+    if (!fbUser) throw new Error('Sign in required.');
+    const token = await fbUser.getIdToken();
+    const resp = await fetch(path, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    });
+    const data = (await resp.json()) as T & { error?: string };
+    if (!resp.ok) {
+      throw new Error(data.error || 'AI service returned an error.');
+    }
+    return data;
+  };
+
+  const handleRequestStudyCoach = async (): Promise<CoachInsight> => {
+    if (!profile) throw new Error('Profile missing.');
+    const today = todayDateKey();
+    const weekStart = shiftDateKey(today, -6);
+    const recentCheckins = checkins.filter(
+      (c) => c.dateKey >= weekStart && (c.status === 'completed' || c.status === 'partial')
+    ).length;
+    const scheduledCap = Math.max(1, habits.filter((h) => h.status === 'active').length * 7);
+    const completionRate = Math.min(100, Math.round((recentCheckins / scheduledCap) * 100));
+    const tasksCompleted = tasks.filter((t) => t.status === 'completed').length;
+    const openTasks = tasks.filter((t) => t.status === 'pending').length;
+    const overdueTasks = tasks.filter((t) => isTaskOverdue(t, today)).length;
+    const topCategories = Array.from(new Set(habits.map((h) => h.category).filter(Boolean))).slice(0, 5);
+
+    const data = await callProtectedAiEndpoint<{ coach: CoachInsight }>('/api/ai/study-coach', {
+      consentGranted: Boolean(privateInfo?.aiConsentGranted),
+      completionRate,
+      tasksCompleted,
+      openTasks,
+      overdueTasks,
+      focusMinutes: profile.focusMinutes || 0,
+      bestStreak: profile.streakBest || 0,
+      topCategories,
+      academicContext: `${profile.department || 'General'} ${profile.year || 'Student'}`.trim(),
+    });
+    return data.coach;
+  };
+
+  const handleGenerateAiSubtasks = async (payload: {
+    taskTitle: string;
+    notes: string;
+    category: string;
+  }): Promise<string[]> => {
+    const data = await callProtectedAiEndpoint<{ subtasks: string[] }>('/api/ai/task-breakdown', {
+      consentGranted: Boolean(privateInfo?.aiConsentGranted),
+      ...payload,
+    });
+    return data.subtasks;
+  };
+
+  const handleGenerateAiRecommendations = async (): Promise<AiHabitRecommendation[]> => {
+    if (!profile) return [];
+    const data = await callProtectedAiEndpoint<{ recommendations: AiHabitRecommendation[] }>(
+      '/api/ai/recommendations',
+      {
+        consentGranted: Boolean(privateInfo?.aiConsentGranted),
+        goals: profile.goals || ['Study consistency', 'Health'],
+        currentHabitTitles: habits.map((h) => h.title).slice(0, 15),
+        struggleCategories: [],
+        academicContext: `${profile.department || 'University'} ${profile.year || 'Student'}`.trim(),
+      }
+    );
+    return data.recommendations;
+  };
+
+  // --- SOCIAL SQUADS, CAMPUS COMMUNITIES & LEAGUES HANDLERS ---
   const handleSendFriendRequest = async (target: UserProfile) => {
-    if (!profile) return;
-    const pair = [profile.uid, target.uid].sort();
-    const id = sanitizeId(`fr_${pair[0]}_${pair[1]}`);
+    if (!fbUser || !profile) return;
+    const [a, b] = [fbUser.uid, target.uid].sort();
+    const id = `fr_${a}_${b}`;
     try {
       await setDoc(doc(db, 'friendships', id), {
-        participants: pair,
-        requesterId: profile.uid,
+        participants: [a, b],
+        requesterId: fbUser.uid,
         recipientId: target.uid,
-        requesterName: profile.displayName,
-        recipientName: target.displayName,
+        requesterName: profile.displayName.slice(0, 64),
+        recipientName: target.displayName.slice(0, 64),
         status: 'pending',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      setFriendships((prev) => [
-        ...prev.filter((f) => f.id !== id),
-        {
-          id,
-          participants: pair,
-          requesterId: profile.uid,
-          recipientId: target.uid,
-          requesterName: profile.displayName,
-          recipientName: target.displayName,
-          status: 'pending',
-        },
-      ]);
-      showToast(`Friend request sent to ${target.displayName}.`);
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `friendships/${id}`);
     }
   };
 
-  const handleRespondFriendRequest = async (
-    f: FriendshipItem,
-    status: 'accepted' | 'blocked'
-  ) => {
+  const handleRespondFriendRequest = async (f: FriendshipItem, status: 'accepted' | 'blocked') => {
     try {
       await updateDoc(doc(db, 'friendships', f.id), {
         status,
         updatedAt: serverTimestamp(),
       });
-      setFriendships((prev) => prev.map((item) => (item.id === f.id ? { ...item, status } : item)));
-      showToast(status === 'accepted' ? 'Friend request accepted.' : 'Request declined.');
+      if (status === 'accepted') triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `friendships/${f.id}`);
     }
@@ -2442,8 +2110,6 @@ export default function App() {
   const handleRemoveFriend = async (friendshipId: string) => {
     try {
       await deleteDoc(doc(db, 'friendships', friendshipId));
-      setFriendships((prev) => prev.filter((f) => f.id !== friendshipId));
-      showToast('Connection removed.');
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `friendships/${friendshipId}`);
     }
@@ -2455,36 +2121,40 @@ export default function App() {
     sharedGoalTitle: string;
     sharedGoalTarget: number;
   }) => {
-    if (!profile) return;
-    const id = sanitizeId(`grp_${profile.uid}_${Date.now()}`);
+    if (!fbUser) return;
+    const id = makeId('grp');
     try {
       await setDoc(doc(db, 'groups', id), {
-        name: payload.name,
-        ...(payload.description ? { description: payload.description } : {}),
-        leaderId: profile.uid,
-        memberIds: [profile.uid],
-        privacy: 'private',
-        sharedGoalTitle: payload.sharedGoalTitle,
-        sharedGoalTarget: payload.sharedGoalTarget,
+        name: payload.name.slice(0, 100),
+        description: payload.description.slice(0, 400),
+        leaderId: fbUser.uid,
+        moderatorIds: [],
+        memberIds: [fbUser.uid],
+        privacy: 'invite_only',
+        sharedGoalTitle: payload.sharedGoalTitle.slice(0, 120),
+        sharedGoalTarget: Math.max(1, payload.sharedGoalTarget),
         sharedGoalProgress: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      const newGroup: GroupItem = {
-        id,
-        name: payload.name,
-        description: payload.description,
-        leaderId: profile.uid,
-        memberIds: [profile.uid],
-        privacy: 'private',
-        sharedGoalTitle: payload.sharedGoalTitle,
-        sharedGoalTarget: payload.sharedGoalTarget,
-        sharedGoalProgress: 0,
-      };
-      setGroups((prev) => [newGroup, ...prev]);
-      showToast(`Private group "${payload.name}" created.`);
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `groups/${id}`);
+    }
+  };
+
+  const handleLoadGroupFeed = async (groupId: string) => {
+    try {
+      const snap = await getDocs(query(collection(db, 'groups', groupId, 'feed'), limit(40)));
+      setGroupFeeds((prev) => ({
+        ...prev,
+        [groupId]: snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<GroupPostItem, 'id'>),
+        })),
+      }));
+    } catch {
+      // ignore
     }
   };
 
@@ -2493,31 +2163,19 @@ export default function App() {
     message: string,
     postType: GroupPostItem['postType']
   ) => {
-    if (!profile) return;
-    const postId = sanitizeId(`post_${profile.uid}_${Date.now()}`);
+    if (!fbUser || !profile) return;
+    const postId = makeId('pst');
     try {
       await setDoc(doc(db, 'groups', groupId, 'feed', postId), {
-        authorId: profile.uid,
-        authorName: profile.displayName,
-        message,
+        authorId: fbUser.uid,
+        authorName: profile.displayName.slice(0, 64),
+        message: message.slice(0, 500),
         postType,
         cheersCount: 0,
         createdAt: serverTimestamp(),
       });
-      setGroupFeeds((prev) => ({
-        ...prev,
-        [groupId]: [
-          {
-            id: postId,
-            authorId: profile.uid,
-            authorName: profile.displayName,
-            message,
-            postType,
-            cheersCount: 0,
-          },
-          ...(prev[groupId] || []),
-        ],
-      }));
+      await handleLoadGroupFeed(groupId);
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `groups/${groupId}/feed/${postId}`);
     }
@@ -2526,14 +2184,10 @@ export default function App() {
   const handleCheerGroupPost = async (groupId: string, post: GroupPostItem) => {
     try {
       await updateDoc(doc(db, 'groups', groupId, 'feed', post.id), {
-        cheersCount: increment(1),
+        cheersCount: (post.cheersCount || 0) + 1,
       });
-      setGroupFeeds((prev) => ({
-        ...prev,
-        [groupId]: (prev[groupId] || []).map((p) =>
-          p.id === post.id ? { ...p, cheersCount: p.cheersCount + 1 } : p
-        ),
-      }));
+      await handleLoadGroupFeed(groupId);
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `groups/${groupId}/feed/${post.id}`);
     }
@@ -2542,36 +2196,23 @@ export default function App() {
   const handleContributeGroupGoal = async (group: GroupItem, amount: number) => {
     try {
       await updateDoc(doc(db, 'groups', group.id), {
-        sharedGoalProgress: increment(amount),
+        sharedGoalProgress: (group.sharedGoalProgress || 0) + Math.max(1, amount),
         updatedAt: serverTimestamp(),
       });
-      setGroups((prev) =>
-        prev.map((g) =>
-          g.id === group.id
-            ? { ...g, sharedGoalProgress: (g.sharedGoalProgress || 0) + amount }
-            : g
-        )
-      );
-      showToast('Added contribution to shared group goal.');
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `groups/${group.id}`);
     }
   };
 
   const handleInviteToGroup = async (group: GroupItem, friend: UserProfile) => {
+    if (group.memberIds.includes(friend.uid)) return;
     try {
       await updateDoc(doc(db, 'groups', group.id), {
-        memberIds: arrayUnion(friend.uid),
+        memberIds: [...group.memberIds, friend.uid].slice(0, 50),
         updatedAt: serverTimestamp(),
       });
-      setGroups((prev) =>
-        prev.map((g) =>
-          g.id === group.id && !g.memberIds.includes(friend.uid)
-            ? { ...g, memberIds: [...g.memberIds, friend.uid] }
-            : g
-        )
-      );
-      showToast(`Added ${friend.displayName} to ${group.name}.`);
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `groups/${group.id}`);
     }
@@ -2586,125 +2227,75 @@ export default function App() {
         ...updates,
         updatedAt: serverTimestamp(),
       });
-      setGroups((prev) =>
-        prev.map((g) => (g.id === group.id ? { ...g, ...updates } : g))
-      );
-      showToast('Group settings updated.');
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `groups/${group.id}`);
     }
   };
 
-  // --- Engine 3: Colleges, Organisers & Competitions (COM-01..14, CMP-01..16) ---
-  const handleJoinCollege = async (col: CollegeItem) => {
-    if (!profile) return;
-    if (profile.collegeId === col.id) {
-      showToast(`You are already a member of ${col.name}.`);
-      return;
-    }
-    const colRef = doc(db, 'colleges', col.id);
-    const userRef = doc(db, 'users', profile.uid);
+  const handleJoinCollege = async (college: CollegeItem) => {
+    if (!fbUser) return;
+    const userRef = doc(db, 'users', fbUser.uid);
+    const colRef = doc(db, 'colleges', college.id);
     try {
-      const nextMemberCount = await runTransaction(db, async (tx) => {
-        const [colSnap, userSnap] = await Promise.all([tx.get(colRef), tx.get(userRef)]);
-        if (!colSnap.exists()) {
-          throw new Error('College not found.');
-        }
-        const colData = colSnap.data() as CollegeItem;
-        if (!colData.verified) {
-          throw new Error('Only verified colleges can be joined.');
-        }
-        const curUser = userSnap.exists() ? (userSnap.data() as UserProfile) : profile;
-        if (curUser.collegeId === col.id) {
-          return Number(colData.memberCount || 0);
-        }
-        const updatedCount = Number(colData.memberCount || 0) + 1;
-        tx.update(colRef, {
-          memberCount: updatedCount,
-          updatedAt: serverTimestamp(),
-        });
+      await runTransaction(db, async (tx) => {
+        const [uSnap, cSnap] = await Promise.all([tx.get(userRef), tx.get(colRef)]);
+        if (!uSnap.exists() || !cSnap.exists()) return;
+        const alreadySame = uSnap.data().collegeId === college.id;
         tx.update(userRef, {
-          collegeId: col.id,
-          collegeName: colData.name,
+          collegeId: college.id,
+          collegeName: college.name.slice(0, 120),
           updatedAt: serverTimestamp(),
         });
-        return updatedCount;
+        if (!alreadySame && cSnap.data().verified === true) {
+          tx.update(colRef, {
+            memberCount: (Number(cSnap.data().memberCount) || 0) + 1,
+            updatedAt: serverTimestamp(),
+          });
+        }
       });
-      setProfile((p) => (p ? { ...p, collegeId: col.id, collegeName: col.name } : p));
-      setColleges((prev) =>
-        prev.map((c) => (c.id === col.id ? { ...c, memberCount: nextMemberCount } : c))
-      );
-      const annSnap = await getDocs(
-        query(collection(db, 'colleges', col.id, 'announcements'), limit(30))
-      );
-      setAnnouncements(
-        annSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<CollegeAnnouncement, 'id'>),
-        }))
-      );
-      showToast(`Joined ${col.name}.`);
+      triggerBurst({ kind: 'action' });
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `colleges/${col.id}`);
+      handleFirestoreError(err, OperationType.UPDATE, `colleges/${college.id}`);
     }
   };
 
   const handleRegisterCollege = async (name: string, city: string, domain: string) => {
-    if (!profile) return;
-    const id = sanitizeId(`col_${name.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${Date.now()}`);
-    const verified = isAdminUser;
+    if (!fbUser) return;
+    const id = makeId('col');
     try {
       await setDoc(doc(db, 'colleges', id), {
-        name,
-        ...(city ? { city } : {}),
-        ...(domain ? { domain } : {}),
-        verified,
+        name: name.slice(0, 120),
+        city: city.slice(0, 80),
+        domain: domain.slice(0, 80),
+        verified: isAdminUser,
         memberCount: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      if (verified) {
-        setColleges((prev) => [...prev, { id, name, city, domain, verified: true, memberCount: 0 }]);
-        showToast(`${name} created and verified.`);
-      } else {
-        showToast(`${name} submitted for administrator verification.`);
-      }
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `colleges/${id}`);
     }
   };
 
-  const handleApplyOrganiser = async (col: CollegeItem, department: string, reason: string) => {
-    if (!profile) return;
+  const handleApplyOrganiser = async (college: CollegeItem, department: string, reason: string) => {
+    if (!fbUser || !profile) return;
     try {
-      await setDoc(doc(db, 'colleges', col.id, 'organisers', profile.uid), {
-        userId: profile.uid,
-        displayName: profile.displayName,
-        collegeId: col.id,
-        collegeName: col.name,
-        department,
-        reason,
+      await setDoc(doc(db, 'colleges', college.id, 'organisers', fbUser.uid), {
+        userId: fbUser.uid,
+        displayName: profile.displayName.slice(0, 64),
+        collegeId: college.id,
+        collegeName: college.name.slice(0, 120),
+        department: department.slice(0, 80),
+        reason: reason.slice(0, 400),
         status: 'pending',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      setOrganiserRequest({
-        id: profile.uid,
-        userId: profile.uid,
-        displayName: profile.displayName,
-        collegeId: col.id,
-        collegeName: col.name,
-        department,
-        reason,
-        status: 'pending',
-      });
-      showToast('Organiser application submitted for administrator review.');
+      triggerBurst({ kind: 'action' });
     } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.CREATE,
-        `colleges/${col.id}/organisers/${profile.uid}`
-      );
+      handleFirestoreError(err, OperationType.CREATE, `colleges/${college.id}/organisers/${fbUser.uid}`);
     }
   };
 
@@ -2716,61 +2307,39 @@ export default function App() {
     isEvent?: boolean,
     eventDate?: string
   ) => {
-    if (!profile) return;
-    const id = sanitizeId(`ann_${profile.uid}_${Date.now()}`);
+    if (!fbUser || !profile) return;
+    const annId = makeId('ann');
     try {
-      await setDoc(doc(db, 'colleges', collegeId, 'announcements', id), {
-        authorId: profile.uid,
-        authorName: profile.displayName,
-        title,
-        body,
-        subCommunity,
-        ...(isEvent ? { isEvent: true } : {}),
-        ...(eventDate ? { eventDate } : {}),
-        ...(isEvent ? { rsvpUserIds: [] } : {}),
+      await setDoc(doc(db, 'colleges', collegeId, 'announcements', annId), {
+        authorId: fbUser.uid,
+        authorName: profile.displayName.slice(0, 64),
+        title: title.slice(0, 140),
+        body: body.slice(0, 1000),
+        subCommunity: subCommunity.slice(0, 80),
+        isEvent: Boolean(isEvent),
+        ...(eventDate ? { eventDate: eventDate.slice(0, 32) } : {}),
+        rsvpUserIds: [],
         createdAt: serverTimestamp(),
       });
-      setAnnouncements((prev) => [
-        {
-          id,
-          authorId: profile.uid,
-          authorName: profile.displayName,
-          title,
-          body,
-          subCommunity,
-          isEvent,
-          eventDate,
-          rsvpUserIds: isEvent ? [] : undefined,
-        },
-        ...prev,
-      ]);
-      showToast('Official campus announcement posted.');
+      triggerBurst({ kind: 'action' });
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `colleges/${collegeId}/announcements/${id}`);
+      handleFirestoreError(err, OperationType.CREATE, `colleges/${collegeId}/announcements/${annId}`);
     }
   };
 
   const handleRsvpAnnouncement = async (collegeId: string, ann: CollegeAnnouncement) => {
-    if (!profile) return;
-    const current = ann.rsvpUserIds || [];
-    const exists = current.includes(profile.uid);
-    const nextIds = exists
-      ? current.filter((uid) => uid !== profile.uid)
-      : [...current, profile.uid];
+    if (!fbUser) return;
+    const current = Array.isArray(ann.rsvpUserIds) ? ann.rsvpUserIds : [];
+    const next = current.includes(fbUser.uid)
+      ? current.filter((u) => u !== fbUser.uid)
+      : [...current, fbUser.uid].slice(0, 500);
     try {
       await updateDoc(doc(db, 'colleges', collegeId, 'announcements', ann.id), {
-        rsvpUserIds: nextIds,
+        rsvpUserIds: next,
       });
-      setAnnouncements((prev) =>
-        prev.map((a) => (a.id === ann.id ? { ...a, rsvpUserIds: nextIds } : a))
-      );
-      showToast(exists ? 'RSVP removed.' : 'RSVP confirmed for campus event!');
+      triggerBurst({ kind: 'action' });
     } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.UPDATE,
-        `colleges/${collegeId}/announcements/${ann.id}`
-      );
+      handleFirestoreError(err, OperationType.UPDATE, `colleges/${collegeId}/announcements/${ann.id}`);
     }
   };
 
@@ -2781,78 +2350,29 @@ export default function App() {
     collegeId?: string;
     season?: string;
   }) => {
-    if (!profile) return;
-    const id = sanitizeId(`cmp_${profile.uid}_${Date.now()}`);
-    const today = todayDateKey();
+    if (!fbUser) return;
+    const id = makeId('cmp');
     try {
       await setDoc(doc(db, 'competitions', id), {
-        title: payload.title,
+        title: payload.title.slice(0, 140),
         scope: payload.scope,
-        creatorId: profile.uid,
-        ...(payload.collegeId ? { collegeId: payload.collegeId } : {}),
-        ...(payload.season ? { season: payload.season } : {}),
-        rules: payload.rules,
-        startDate: today,
+        creatorId: fbUser.uid,
+        ...(payload.collegeId ? { collegeId: payload.collegeId.slice(0, 64) } : {}),
+        ...(payload.season ? { season: payload.season.slice(0, 48) } : {}),
+        rules: payload.rules.slice(0, 600),
         status: 'open',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      setCompetitions((prev) => [
-        {
-          id,
-          title: payload.title,
-          scope: payload.scope,
-          creatorId: profile.uid,
-          collegeId: payload.collegeId,
-          season: payload.season,
-          rules: payload.rules,
-          startDate: today,
-          status: 'open',
-        },
-        ...prev,
-      ]);
-      showToast('Competition launched.');
+      triggerBurst({ kind: 'challenge' });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `competitions/${id}`);
     }
   };
 
-  const handleJoinCompetition = async (comp: CompetitionItem, teamName?: string) => {
-    if (!profile) return;
-    const resolvedTeam = teamName || profile.hostel || profile.department || 'Individual';
-    try {
-      await setDoc(doc(db, 'competitions', comp.id, 'entries', profile.uid), {
-        participantId: profile.uid,
-        participantName: profile.displayName,
-        teamName: resolvedTeam,
-        score: profile.xp,
-        updatedAt: serverTimestamp(),
-      });
-      setCompetitionEntries((prev) => {
-        const list = prev[comp.id] || [];
-        const updated = {
-          id: profile.uid,
-          participantId: profile.uid,
-          participantName: profile.displayName,
-          teamName: resolvedTeam,
-          score: profile.xp,
-        };
-        return {
-          ...prev,
-          [comp.id]: [updated, ...list.filter((e) => e.participantId !== profile.uid)],
-        };
-      });
-      showToast(`Synced entry for "${comp.title}" (${profile.xp} XP · ${resolvedTeam}).`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `competitions/${comp.id}/entries/${profile.uid}`);
-    }
-  };
-
   const handleLoadCompetitionEntries = async (compId: string) => {
     try {
-      const snap = await getDocs(
-        query(collection(db, 'competitions', compId, 'entries'), limit(60))
-      );
+      const snap = await getDocs(query(collection(db, 'competitions', compId, 'entries'), limit(50)));
       setCompetitionEntries((prev) => ({
         ...prev,
         [compId]: snap.docs.map((d) => ({
@@ -2860,8 +2380,26 @@ export default function App() {
           ...(d.data() as Omit<CompetitionEntryItem, 'id'>),
         })),
       }));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleJoinCompetition = async (comp: CompetitionItem, teamName?: string) => {
+    if (!fbUser || !profile) return;
+    const entryRef = doc(db, 'competitions', comp.id, 'entries', fbUser.uid);
+    try {
+      await setDoc(entryRef, {
+        participantId: fbUser.uid,
+        participantName: profile.displayName.slice(0, 64),
+        ...(teamName ? { teamName: teamName.slice(0, 80) } : {}),
+        score: Math.max(0, profile.xp || 0),
+        updatedAt: serverTimestamp(),
+      });
+      await handleLoadCompetitionEntries(comp.id);
+      triggerBurst({ kind: 'challenge' });
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, `competitions/${compId}/entries`);
+      handleFirestoreError(err, OperationType.WRITE, `competitions/${comp.id}/entries/${fbUser.uid}`);
     }
   };
 
@@ -2872,287 +2410,132 @@ export default function App() {
     try {
       await updateDoc(doc(db, 'competitions', comp.id), {
         status: updates.status,
-        ...(updates.winnerName ? { winnerName: updates.winnerName } : {}),
+        ...(updates.winnerName ? { winnerName: updates.winnerName.slice(0, 80) } : {}),
         updatedAt: serverTimestamp(),
       });
-      setCompetitions((prev) =>
-        prev.map((c) =>
-          c.id === comp.id
-            ? { ...c, status: updates.status, winnerName: updates.winnerName }
-            : c
-        )
-      );
-      showToast(
-        updates.status === 'completed'
-          ? `Competition completed! Winner: ${updates.winnerName}`
-          : `Competition status set to ${updates.status}.`
-      );
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `competitions/${comp.id}`);
     }
   };
 
-  // --- Engine 4: Rewards Redemption (RWD-01..10, Rules #9 & #10) ---
-  const handleRedeemReward = async (rw: RewardItem) => {
-    if (!profile) return;
-    if (rw.type === 'sponsored_reward' && !rw.fulfilmentConfirmed) {
-      showToast('Sponsored reward cannot be redeemed until fulfilment is confirmed.', 'error');
-      return;
-    }
-    if (profile.coins < rw.costCoins) {
-      showToast('Not enough virtual coins.', 'error');
-      return;
-    }
-
-    const rdId = sanitizeId(`rd_${profile.uid}_${rw.id}`);
-    const rdRef = doc(db, 'redemptions', rdId);
-    const rewardRef = doc(db, 'rewards', rw.id);
-    const userRef = doc(db, 'users', profile.uid);
-    const today = todayDateKey();
-
+  const handleReportTarget = async (
+    targetType: 'community',
+    targetId: string,
+    reason: string
+  ) => {
+    if (!fbUser) return;
+    const id = makeId('rep');
     try {
-      const result = await runTransaction(db, async (tx) => {
-        const [rdSnap, rewardSnap, userSnap] = await Promise.all([
-          tx.get(rdRef),
-          tx.get(rewardRef),
-          tx.get(userRef),
-        ]);
-
-        if (rdSnap.exists()) {
-          return { ok: false as const, message: 'Reward already redeemed.' };
-        }
-        if (!rewardSnap.exists()) {
-          return { ok: false as const, message: 'Reward is no longer available.' };
-        }
-        const liveRw = rewardSnap.data() as RewardItem;
-        if (!liveRw.active) {
-          return { ok: false as const, message: 'This reward is currently inactive.' };
-        }
-        if (liveRw.expiresAt && liveRw.expiresAt < today) {
-          return { ok: false as const, message: 'This reward offer has expired.' };
-        }
-        if (liveRw.type === 'sponsored_reward' && !liveRw.fulfilmentConfirmed) {
-          return {
-            ok: false as const,
-            message: 'Sponsored reward cannot be redeemed until fulfilment is confirmed.',
-          };
-        }
-        if (!userSnap.exists()) {
-          return { ok: false as const, message: 'User profile not found.' };
-        }
-
-        const userData = userSnap.data() as UserProfile;
-        const currentCoins = Number(userData.coins || 0);
-        const cost = Number(liveRw.costCoins || 0);
-        if (currentCoins < cost) {
-          return { ok: false as const, message: 'Not enough virtual coins.' };
-        }
-
-        const fulfilmentStatus: RedemptionItem['fulfilmentStatus'] =
-          liveRw.type === 'sponsored_reward' ? 'pending_verification' : 'unlocked';
-        const nextCoins = currentCoins - cost;
-        const nextUnlocked = Array.from(new Set([...(userData.unlockedItems || []), rw.id]));
-
-        tx.set(rdRef, {
-          userId: profile.uid,
-          rewardId: rw.id,
-          rewardTitle: liveRw.title,
-          costCoins: cost,
-          fulfilmentStatus,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        tx.update(userRef, {
-          coins: nextCoins,
-          unlockedItems: nextUnlocked,
-          updatedAt: serverTimestamp(),
-        });
-
-        return {
-          ok: true as const,
-          nextCoins,
-          nextUnlocked,
-          cost,
-          title: liveRw.title,
-          fulfilmentStatus,
-        };
-      });
-
-      if (!result.ok) {
-        showToast(result.message, 'error');
-        return;
-      }
-
-      setProfile((p) =>
-        p
-          ? {
-              ...p,
-              coins: result.nextCoins,
-              unlockedItems: result.nextUnlocked,
-            }
-          : p
-      );
-      setRedemptions((prev) => [
-        {
-          id: rdId,
-          userId: profile.uid,
-          rewardId: rw.id,
-          rewardTitle: result.title,
-          costCoins: result.cost,
-          fulfilmentStatus: result.fulfilmentStatus,
-        },
-        ...prev,
-      ]);
-      showToast(`Unlocked "${result.title}" using ${result.cost} virtual coins.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `redemptions/${rdId}`);
-    }
-  };
-
-  // --- Engine 1 & Notifications: Account, Privacy, Export, ICS ---
-  const handleMarkNotificationRead = async (notifId: string) => {
-    try {
-      await updateDoc(doc(db, 'notifications', notifId), { read: true });
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
-      );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `notifications/${notifId}`);
-    }
-  };
-
-  const handleSaveProfile = async (updates: Partial<UserProfile>) => {
-    if (!profile) return;
-    try {
-      const safePayload: Record<string, unknown> = {
-        displayName: updates.displayName ?? profile.displayName,
-        username: updates.username ?? profile.username,
-        avatarId: updates.avatarId ?? profile.avatarId ?? 'scholar_owl',
-        photoDataUrl: updates.photoDataUrl ?? profile.photoDataUrl ?? '',
-        avatarFrame: updates.avatarFrame ?? profile.avatarFrame ?? 'none',
-        department: updates.department ?? profile.department ?? '',
-        hostel: updates.hostel ?? profile.hostel ?? '',
-        batch: updates.batch ?? profile.batch ?? '',
-        year: updates.year ?? profile.year ?? '',
-        goals: updates.goals ?? profile.goals ?? [],
-        privacyLevel: updates.privacyLevel ?? profile.privacyLevel,
-        showOnLeaderboard: updates.showOnLeaderboard ?? profile.showOnLeaderboard,
-        updatedAt: serverTimestamp(),
-      };
-      await updateDoc(doc(db, 'users', profile.uid), safePayload);
-      setProfile((p) => (p ? { ...p, ...updates } : p));
-      showToast('Profile and privacy settings saved.');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
-    }
-  };
-
-  const handleEquipAvatarFrame = async (frameId: string) => {
-    if (!profile) return;
-    try {
-      await updateDoc(doc(db, 'users', profile.uid), {
-        avatarFrame: frameId,
+      await setDoc(doc(db, 'reports', id), {
+        reporterId: fbUser.uid,
+        targetType,
+        targetId: targetId.slice(0, 128),
+        reason: reason.slice(0, 600),
+        status: 'open',
+        createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      setProfile((p) => (p ? { ...p, avatarFrame: frameId } : p));
-      showToast('Avatar frame equipped.');
+      triggerBurst({ kind: 'action' });
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
+      handleFirestoreError(err, OperationType.CREATE, `reports/${id}`);
     }
   };
 
-  const handleClaimQuest = async (quest: QuestDefinition) => {
-    if (!profile) return;
-    const today = todayDateKey();
-    const sourceId = quest.metric === 'checkins_today' ? `${quest.id}_${today}` : quest.id;
-    const res = await awardActivityXpOnce({
-      uid: profile.uid,
-      sourceType: 'quest_complete',
-      sourceId,
-      rawXp: quest.xpReward,
-      rawCoins: quest.coinReward,
-      reason: `Quest: ${quest.title}`,
-      dateKey: today,
-      currentXp: profile.xp,
-      currentCoins: profile.coins,
-      dailyXpUsed: getDailyXpEarned(xpLedger, today),
-    });
-    if (res.awarded) {
-      setProfile((p) =>
-        p
-          ? {
-              ...p,
-              xp: p.xp + res.xpDelta,
-              weeklyXp: (p.weeklyXp || 0) + res.xpDelta,
-              monthlyXp: (p.monthlyXp || 0) + res.xpDelta,
-              coins: p.coins + res.coinsDelta,
-              level: Math.floor((p.xp + res.xpDelta) / 150) + 1,
-            }
-          : p
-      );
-      setXpLedger((prev) => [
-        {
-          id: sanitizeId(`${profile.uid}_quest_complete_${sourceId}`),
-          ownerId: profile.uid,
-          sourceType: 'quest_complete',
-          sourceId,
-          xpDelta: res.xpDelta,
-          coinsDelta: res.coinsDelta,
-          reason: `Quest: ${quest.title}`,
-          dateKey: today,
-        },
-        ...prev,
-      ]);
-      showToast(`Quest claimed · +${res.xpDelta} XP & +${res.coinsDelta} coins!`);
-    } else {
-      showToast('Quest already claimed or daily XP cap reached.');
-    }
-  };
-
-  const handleSavePreferences = async (updates: {
-    accessibility?: AccessibilityPrefs;
-    notificationPrefs?: NotificationPrefs;
-    quietHours?: QuietHoursPrefs;
-    accountStatus?: 'active' | 'deactivated';
-  }) => {
-    if (!profile) return;
-    if (updates.accessibility && typeof updates.accessibility.darkMode === 'boolean') {
-      try {
-        localStorage.setItem(
-          'stridecampus_theme',
-          updates.accessibility.darkMode ? 'dark' : 'light'
-        );
-      } catch {
-        // Ignore storage restrictions
-      }
-    }
+  const handleMarkNotificationRead = async (id: string) => {
     try {
-      await updateDoc(doc(db, 'users', profile.uid, 'private', 'info'), {
-        ...updates,
-        updatedAt: serverTimestamp(),
-      });
-      setPrivateInfo((prev) =>
-        prev ? { ...prev, ...updates } : { uid: profile.uid, accountStatus: 'active', ...updates }
-      );
-      showToast('Preferences updated.');
+      await updateDoc(doc(db, 'notifications', id), { read: true });
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}/private/info`);
+      handleFirestoreError(err, OperationType.UPDATE, `notifications/${id}`);
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    const unread = notifications.filter((n) => !n.read);
+    if (unread.length === 0) return;
+    try {
+      const batch = writeBatch(db);
+      unread.forEach((n) => batch.update(doc(db, 'notifications', n.id), { read: true }));
+      await batch.commit();
+      triggerBurst({ kind: 'action' });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, 'notifications');
     }
   };
 
   const handleRevokeSession = async (sessionId: string) => {
-    if (!profile) return;
+    if (!fbUser) return;
     try {
-      await updateDoc(doc(db, 'users', profile.uid, 'sessions', sessionId), {
+      await updateDoc(doc(db, 'users', fbUser.uid, 'sessions', sessionId), {
         revoked: true,
         lastActiveAt: serverTimestamp(),
       });
-      setSessions((prev) =>
-        prev.map((s) => (s.id === sessionId ? { ...s, revoked: true } : s))
-      );
-      showToast('Session revoked.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}/sessions/${sessionId}`);
+      handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}/sessions/${sessionId}`);
+    }
+  };
+
+  const handleExportPersonalData = () => {
+    if (!profile) return;
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      appVersion: 'StrideCampus V1.0',
+      profile,
+      tasks,
+      habits,
+      checkins,
+      xpLedger,
+      challengeParticipations: myParticipations,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `stridecampus-data-${todayDateKey()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    triggerBurst({ kind: 'action' });
+  };
+
+  const handleDeactivateAccount = async () => {
+    if (!fbUser) return;
+    try {
+      await updateDoc(doc(db, 'users', fbUser.uid, 'private', 'info'), {
+        accountStatus: 'deactivated',
+        updatedAt: serverTimestamp(),
+      });
+      await signOut(auth);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}/private/info`);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!fbUser) return;
+    const uid = fbUser.uid;
+    try {
+      const ownCollections = [
+        query(collection(db, 'tasks'), where('ownerId', '==', uid)),
+        query(collection(db, 'habits'), where('ownerId', '==', uid)),
+        query(collection(db, 'notifications'), where('userId', '==', uid)),
+        query(collection(db, 'challengeParticipants'), where('userId', '==', uid)),
+        query(collection(db, 'users', uid, 'sessions')),
+      ];
+      for (const q of ownCollections) {
+        const snap = await getDocs(q);
+        for (const d of snap.docs) {
+          await deleteDoc(d.ref);
+        }
+      }
+      await deleteDoc(doc(db, 'users', uid, 'private', 'info'));
+      await deleteDoc(doc(db, 'users', uid));
+      try {
+        await deleteUser(fbUser);
+      } catch {
+        await signOut(auth);
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
     }
   };
 
@@ -3161,11 +2544,11 @@ export default function App() {
     category: SupportTicketItem['category'];
     message: string;
   }) => {
-    if (!profile) return;
-    const id = sanitizeId(`tkt_${profile.uid}_${Date.now()}`);
+    if (!fbUser || !profile) return;
+    const id = makeId('tkt');
     try {
       await setDoc(doc(db, 'supportTickets', id), {
-        userId: profile.uid,
+        userId: fbUser.uid,
         userName: profile.displayName,
         subject: payload.subject,
         category: payload.category,
@@ -3174,165 +2557,27 @@ export default function App() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      setSupportTickets((prev) => [
-        {
-          id,
-          userId: profile.uid,
-          userName: profile.displayName,
-          subject: payload.subject,
-          category: payload.category,
-          message: payload.message,
-          status: 'open',
-        },
-        ...prev,
-      ]);
-      showToast('Support ticket submitted.');
+      triggerBurst({ kind: 'action' });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `supportTickets/${id}`);
     }
   };
 
-  const handleDeleteAccountPermanently = async () => {
-    if (!firebaseUser || !profile) return;
+  // --- ADMIN HANDLERS ---
+  const writeAuditLog = async (action: string, targetType: string, targetId: string, details: string) => {
+    if (!fbUser || !isAdminUser) return;
     try {
-      await Promise.all([
-        ...tasks.map((t) => deleteDoc(doc(db, 'tasks', t.id))),
-        ...habits.map((h) => deleteDoc(doc(db, 'habits', h.id))),
-        ...routines.map((r) => deleteDoc(doc(db, 'routines', r.id))),
-        ...notifications.map((n) => deleteDoc(doc(db, 'notifications', n.id))),
-        ...participations.map((p) => deleteDoc(doc(db, 'challengeParticipants', p.id))),
-        ...friendships.map((f) => deleteDoc(doc(db, 'friendships', f.id))),
-        ...sessions.map((s) => deleteDoc(doc(db, 'users', profile.uid, 'sessions', s.id))),
-        deleteDoc(doc(db, 'users', profile.uid, 'private', 'info')),
-        deleteDoc(doc(db, 'users', profile.uid)),
-      ]);
-      try {
-        await deleteUser(firebaseUser);
-      } catch {
-        await signOut(auth);
-      }
-      showToast('Account data deleted permanently.');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `users/${profile.uid}`);
-    }
-  };
-
-  const handleExportPersonalData = () => {
-    const bundle = {
-      exportedAt: new Date().toISOString(),
-      profile,
-      privateInfo,
-      tasks,
-      habits,
-      routines,
-      checkins,
-      xpLedger,
-      participations,
-      redemptions,
-    };
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `stridecampus-export-${todayDateKey()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Personal data exported as JSON.');
-  };
-
-  const handleExportICS = () => {
-    const ics = generateICSExport(tasks, habits);
-    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `stridecampus-schedule-${todayDateKey()}.ics`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Exported tasks and habits as iCalendar (.ics).');
-  };
-
-  // --- Admin & Moderation Handlers (ADM-01..13) ---
-  const writeAuditLog = async (
-    action: string,
-    targetType: string,
-    targetId: string,
-    details: string
-  ) => {
-    if (!firebaseUser) return;
-    const id = sanitizeId(`log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
-    await setDoc(doc(db, 'auditLogs', id), {
-      actorId: firebaseUser.uid,
-      actorEmail: firebaseUser.email || '',
-      action,
-      targetType,
-      targetId,
-      details,
-      createdAt: serverTimestamp(),
-    });
-    setAuditLogs((prev) => [
-      {
-        id,
-        actorId: firebaseUser.uid,
-        actorEmail: firebaseUser.email || '',
+      await setDoc(doc(db, 'auditLogs', makeId('aud')), {
+        actorId: fbUser.uid,
+        actorEmail: fbUser.email || '',
         action,
         targetType,
         targetId,
-        details,
-      },
-      ...prev,
-    ]);
-  };
-
-  const handleVerifyCollege = async (col: CollegeItem, verified: boolean) => {
-    try {
-      await updateDoc(doc(db, 'colleges', col.id), {
-        verified,
-        updatedAt: serverTimestamp(),
+        details: details.slice(0, 400),
+        createdAt: serverTimestamp(),
       });
-      setColleges((prev) => prev.map((c) => (c.id === col.id ? { ...c, verified } : c)));
-      await writeAuditLog(
-        verified ? 'verify_college' : 'revoke_college',
-        'college',
-        col.id,
-        `${col.name} set verified=${verified}`
-      );
-      showToast(`${col.name} ${verified ? 'verified' : 'unverified'}.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `colleges/${col.id}`);
-    }
-  };
-
-  const handleReviewOrganiser = async (
-    req: OrganiserRequestItem,
-    status: 'approved' | 'rejected'
-  ) => {
-    if (!firebaseUser) return;
-    try {
-      await updateDoc(doc(db, 'colleges', req.collegeId, 'organisers', req.userId), {
-        status,
-        reviewedBy: firebaseUser.uid,
-        updatedAt: serverTimestamp(),
-      });
-      setAllOrganiserRequests((prev) =>
-        prev.map((r) => (r.userId === req.userId && r.collegeId === req.collegeId ? { ...r, status } : r))
-      );
-      if (req.userId === firebaseUser.uid) {
-        setOrganiserRequest((prev) => (prev ? { ...prev, status } : prev));
-      }
-      await writeAuditLog(
-        `organiser_${status}`,
-        'organiser_request',
-        req.userId,
-        `${req.collegeName || req.collegeId}: ${status}`
-      );
-      showToast(`Organiser request ${status}.`);
-    } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.UPDATE,
-        `colleges/${req.collegeId}/organisers/${req.userId}`
-      );
+    } catch {
+      // non-blocking
     }
   };
 
@@ -3341,1295 +2586,888 @@ export default function App() {
     status: 'resolved' | 'dismissed',
     note: string
   ) => {
-    if (!firebaseUser) return;
-    try {
-      await updateDoc(doc(db, 'reports', rep.id), {
-        status,
-        resolutionNote: note,
-        reviewedBy: firebaseUser.uid,
-        updatedAt: serverTimestamp(),
-      });
-      setReports((prev) => prev.map((r) => (r.id === rep.id ? { ...r, status, resolutionNote: note } : r)));
-      await writeAuditLog(`report_${status}`, 'report', rep.id, note);
-      showToast(`Report ${status}.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `reports/${rep.id}`);
-    }
+    if (!fbUser || !isAdminUser) return;
+    await updateDoc(doc(db, 'reports', rep.id), {
+      status,
+      resolutionNote: note,
+      reviewedBy: fbUser.uid,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAuditLog(`report_${status}`, rep.targetType, rep.targetId, note);
+    triggerBurst({ kind: 'action' });
   };
 
-  const handleReviewSubmission = async (
-    sub: VerificationSubmission,
-    status: 'approved' | 'rejected'
-  ) => {
-    if (!firebaseUser) return;
-    try {
-      await updateDoc(doc(db, 'verificationSubmissions', sub.id), {
-        status,
-        reviewedBy: firebaseUser.uid,
-        updatedAt: serverTimestamp(),
-      });
-      setSubmissions((prev) => prev.map((s) => (s.id === sub.id ? { ...s, status } : s)));
-      await writeAuditLog(`submission_${status}`, 'verification', sub.id, sub.challengeTitle || sub.challengeId);
-      showToast(`Verification submission ${status}.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `verificationSubmissions/${sub.id}`);
-    }
+  const handleFlagChallenge = async (ch: ChallengeItem, flagged: boolean) => {
+    if (!isAdminUser) return;
+    const nextStatus = flagged ? 'flagged' : 'active';
+    await updateDoc(doc(db, 'challenges', ch.id), {
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAuditLog(flagged ? 'flag_challenge' : 'unflag_challenge', 'challenge', ch.id, ch.title);
+    triggerBurst({ kind: 'action' });
   };
 
-  const handleFulfilRedemption = async (rd: RedemptionItem) => {
-    try {
-      await updateDoc(doc(db, 'redemptions', rd.id), {
-        fulfilmentStatus: 'fulfilled',
-        updatedAt: serverTimestamp(),
-      });
-      setRedemptions((prev) =>
-        prev.map((r) => (r.id === rd.id ? { ...r, fulfilmentStatus: 'fulfilled' } : r))
-      );
-      await writeAuditLog('fulfil_reward', 'redemption', rd.id, rd.rewardTitle);
-      showToast(`Marked "${rd.rewardTitle}" as fulfilled.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `redemptions/${rd.id}`);
-    }
-  };
-
-  const handleAdminCreateReward = async (payload: {
-    title: string;
-    description: string;
-    type: RewardItem['type'];
-    costCoins: number;
-    sponsorName: string;
-    fulfilmentConfirmed: boolean;
-    expiresAt?: string;
-  }) => {
-    const id = sanitizeId(`rw_${Date.now()}`);
-    try {
-      await setDoc(doc(db, 'rewards', id), {
-        title: payload.title,
-        ...(payload.description ? { description: payload.description } : {}),
-        type: payload.type,
-        costCoins: payload.costCoins,
-        ...(payload.sponsorName ? { sponsorName: payload.sponsorName } : {}),
-        ...(payload.expiresAt ? { expiresAt: payload.expiresAt } : {}),
-        fulfilmentConfirmed: payload.fulfilmentConfirmed,
-        active: true,
-        createdAt: serverTimestamp(),
-      });
-      setRewards((prev) => [
-        {
-          id,
-          title: payload.title,
-          description: payload.description,
-          type: payload.type,
-          costCoins: payload.costCoins,
-          sponsorName: payload.sponsorName,
-          expiresAt: payload.expiresAt,
-          fulfilmentConfirmed: payload.fulfilmentConfirmed,
-          active: true,
-        },
-        ...prev,
-      ]);
-      await writeAuditLog('create_reward', 'reward', id, payload.title);
-      showToast(`Published reward "${payload.title}".`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `rewards/${id}`);
-    }
-  };
-
-  const handleAdminWarnOrSuspendUser = async (
+  const handleWarnOrSuspendUser = async (
     targetUser: UserProfile,
     action: 'warn' | 'suspend' | 'activate',
     warningMessage: string
   ) => {
-    try {
-      const ref = doc(db, 'users', targetUser.uid, 'private', 'info');
-      const snap = await getDoc(ref);
-      const nextStatus = action === 'suspend' ? 'suspended' : 'active';
-      if (snap.exists()) {
-        await updateDoc(ref, {
-          accountStatus: nextStatus,
-          warningMessage: action === 'activate' ? '' : warningMessage,
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await writeAuditLog(
-        `user_${action}`,
-        'user',
-        targetUser.uid,
-        warningMessage || `Account set to ${nextStatus}`
-      );
-      showToast(`User @${targetUser.username} updated (${action}).`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}/private/info`);
-    }
-  };
-
-  const handleAdminFlagChallenge = async (ch: ChallengeItem, flagged: boolean) => {
-    const nextStatus = flagged ? 'flagged' : 'active';
-    try {
-      await updateDoc(doc(db, 'challenges', ch.id), {
-        status: nextStatus,
+    if (!isAdminUser) return;
+    const ref = doc(db, 'users', targetUser.uid, 'private', 'info');
+    const snap = await getDoc(ref);
+    const nextStatus = action === 'suspend' ? 'suspended' : 'active';
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        accountStatus: nextStatus,
+        warningMessage: action === 'activate' ? '' : warningMessage.slice(0, 500),
         updatedAt: serverTimestamp(),
       });
-      setChallenges((prev) =>
-        prev.map((c) => (c.id === ch.id ? { ...c, status: nextStatus } : c))
-      );
-      await writeAuditLog(
-        flagged ? 'flag_challenge' : 'unflag_challenge',
-        'challenge',
-        ch.id,
-        ch.title
-      );
-      showToast(`Challenge "${ch.title}" ${flagged ? 'flagged' : 'restored'}.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `challenges/${ch.id}`);
+    } else {
+      await setDoc(ref, {
+        uid: targetUser.uid,
+        accountStatus: nextStatus,
+        warningMessage: action === 'activate' ? '' : warningMessage.slice(0, 500),
+        updatedAt: serverTimestamp(),
+      });
     }
+    await writeAuditLog(`user_${action}`, 'user', targetUser.uid, warningMessage || action);
+    triggerBurst({ kind: 'action' });
   };
 
-  const handleAdminReplyTicket = async (
+  const handleReplySupportTicket = async (
     ticket: SupportTicketItem,
     status: SupportTicketItem['status'],
     reply: string
   ) => {
-    try {
-      await updateDoc(doc(db, 'supportTickets', ticket.id), {
-        status,
-        adminReply: reply,
-        updatedAt: serverTimestamp(),
-      });
-      setSupportTickets((prev) =>
-        prev.map((t) =>
-          t.id === ticket.id ? { ...t, status, adminReply: reply } : t
-        )
-      );
-      await writeAuditLog('resolve_ticket', 'supportTicket', ticket.id, reply);
-      showToast('Support ticket resolved.');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `supportTickets/${ticket.id}`);
-    }
-  };
-
-  const formatAuthError = (err: unknown): string => {
-    const raw = err instanceof Error ? err.message : String(err);
-    if (raw.includes('auth/operation-not-allowed')) {
-      return 'Email/Password sign-in is not yet enabled in Firebase Console (Authentication → Sign-in method → Email/Password). Use "Continue with Google" below or enable the provider.';
-    }
-    if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password')) {
-      return 'Incorrect email or password. Please check your details or use Forgot password.';
-    }
-    if (raw.includes('auth/user-not-found')) {
-      return 'No account found with that email. Switch to Sign Up or Continue with Google.';
-    }
-    if (raw.includes('auth/email-already-in-use')) {
-      return 'An account with this email already exists. Try signing in instead.';
-    }
-    if (raw.includes('auth/weak-password')) {
-      return 'Please choose a password with at least 6 characters.';
-    }
-    if (raw.includes('auth/popup-closed-by-user')) {
-      return 'Google sign-in window was closed before completing.';
-    }
-    return raw || 'Unable to complete authentication.';
-  };
-
-  const smartAlerts = useMemo<SmartSocialAlert[]>(() => {
-    if (!profile) return [];
-    const raw = buildSmartSocialAlerts({
-      profile,
-      publicStudents,
-      friendships,
-      challenges,
-      participations,
-      nudges: challengeNudges,
-      habits,
-      checkins,
+    if (!isAdminUser) return;
+    await updateDoc(doc(db, 'supportTickets', ticket.id), {
+      status,
+      adminReply: reply.slice(0, 600),
+      updatedAt: serverTimestamp(),
     });
-    return raw.filter((a) => !dismissedAlertIds.includes(a.id));
-  }, [
-    profile,
-    publicStudents,
-    friendships,
-    challenges,
-    participations,
-    challengeNudges,
-    habits,
-    checkins,
-    dismissedAlertIds,
-  ]);
+    await writeAuditLog('support_reply', 'supportTicket', ticket.id, reply);
+    triggerBurst({ kind: 'action' });
+  };
 
-  const sentNudgesToday = useMemo(() => {
-    if (!profile) return [];
-    const today = todayDateKey();
-    return challengeNudges
-      .filter((n) => n.senderId === profile.uid && n.dateKey === today)
-      .map((n) => `${n.challengeId}_${n.recipientId}`);
-  }, [challengeNudges, profile]);
+  // --- RENDER GATES (Strictly AFTER all hooks!) ---
 
-  // --- Auth Gate Render ---
-  if (!authReady) {
+  // 1. Splash / Loading screen
+  if (!authReady || (fbUser && isVerified && !profileLoaded)) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F6F7F9] dark:bg-[#090B0E]">
-        <div className="text-center flex flex-col items-center gap-3">
-          <BrandLogo size="md" />
-          <div className="space-y-0.5">
-            <p className="font-display text-base font-semibold text-zinc-950 dark:text-white">
+      <div className="min-h-screen bg-[#FAFBFD] dark:bg-[#0C0E12] flex flex-col items-center justify-center p-6 gap-4">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.94 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.25 }}
+          className="flex flex-col items-center gap-3"
+        >
+          <BrandLogo size="lg" />
+          <div className="text-center space-y-1">
+            <p className="font-display font-bold text-base text-[#111827] dark:text-[#F3F4F6]">
               StrideCampus
             </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">Loading workspace...</p>
+            <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">Loading your workspace...</p>
           </div>
-        </div>
+        </motion.div>
       </div>
     );
   }
 
-  if (!firebaseUser) {
+  // 2. Unauthenticated -> Auth view
+  if (!fbUser) {
     return (
-      <SignInView
-        errorMessage={authError}
-        statusMessage={authStatus}
-        onSignIn={async () => {
-          setAuthError(null);
-          setAuthStatus(null);
-          try {
-            await signInWithPopup(auth, googleProvider);
-          } catch (err) {
-            setAuthError(formatAuthError(err));
-          }
-        }}
-        onEmailSignIn={async (email, password) => {
-          setAuthError(null);
-          setAuthStatus(null);
-          try {
-            await signInWithEmailAndPassword(auth, email, password);
-          } catch (err) {
-            setAuthError(formatAuthError(err));
-          }
-        }}
-        onEmailSignUp={async (displayName, email, password) => {
-          setAuthError(null);
-          setAuthStatus(null);
-          try {
-            const cred = await createUserWithEmailAndPassword(auth, email, password);
-            if (displayName) {
-              await updateProfile(cred.user, { displayName });
-            }
-            await sendEmailVerification(cred.user);
-            setAuthStatus(
-              `Verification link sent to ${email}. Please verify your email before entering.`
-            );
-          } catch (err) {
-            setAuthError(formatAuthError(err));
-          }
-        }}
-        onResetPassword={async (email) => {
-          setAuthError(null);
-          setAuthStatus(null);
-          try {
-            await sendPasswordResetEmail(auth, email);
-            setAuthStatus(`Password reset link sent to ${email}. Check your inbox.`);
-          } catch (err) {
-            setAuthError(formatAuthError(err));
-          }
-        }}
+      <AuthOnboardingView
+        mode="auth"
+        authError={authError}
+        authNotice={authNotice}
+        busy={authBusy}
+        onGoogleSignIn={handleGoogleSignIn}
+        onEmailSignIn={handleEmailSignIn}
+        onEmailSignUp={handleEmailSignUp}
+        onResetPassword={handleResetPassword}
+        onCompleteOnboarding={handleCompleteOnboarding}
       />
     );
   }
 
-  if (!firebaseUser.emailVerified) {
+  // 3. Signed in but email not verified
+  if (!isVerified) {
     return (
-      <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#090B0E] text-zinc-900 dark:text-zinc-100 flex items-center justify-center px-5 py-12">
-        <div className="max-w-md w-full bg-white dark:bg-[#11141B] border border-zinc-200 dark:border-white/[0.08] rounded-xl p-7 text-center space-y-5">
-          <div className="flex justify-center">
-            <BrandLogo size="lg" />
+      <div className="min-h-screen bg-[#FAFBFD] dark:bg-[#0C0E12] flex items-center justify-center p-4">
+        <Surface className="w-full max-w-md p-6 sm:p-7 space-y-5 text-center">
+          <div className="w-12 h-12 rounded-xl bg-[#EFF6FF] dark:bg-[#2563EB]/15 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center mx-auto">
+            <MailCheck className="w-6 h-6" />
           </div>
           <div className="space-y-1.5">
-            <h1 className="font-display text-lg font-semibold text-zinc-950 dark:text-white">
+            <h1 className="text-xl font-bold text-[#111827] dark:text-[#F3F4F6]">
               Verify your email
             </h1>
-            <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
-              We sent a verification link to{' '}
-              <strong className="font-medium text-zinc-950 dark:text-white">
-                {firebaseUser.email}
-              </strong>
-              . Open the link in your inbox, then continue below.
+            <p className="text-sm text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed">
+              We sent a verification link to <strong>{fbUser.email}</strong>. Verify your email to
+              unlock your StrideCampus workspace.
             </p>
           </div>
-          {authStatus && (
-            <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3.5 py-2.5">
-              {authStatus}
-            </p>
+
+          {authNotice && (
+            <p className="text-xs text-[#059669] dark:text-[#34D399]">{authNotice}</p>
           )}
-          {authError && (
-            <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3.5 py-2.5">
-              {authError}
-            </p>
-          )}
-          <div className="space-y-2.5 pt-1">
+          {authError && <p className="text-xs text-[#DC2626] dark:text-[#F87171]">{authError}</p>}
+
+          <div className="space-y-2.5">
             <button
               type="button"
               onClick={async () => {
                 setAuthError(null);
-                try {
-                  await firebaseUser.reload();
-                  if (auth.currentUser?.emailVerified) {
-                    setFirebaseUser({ ...auth.currentUser } as FirebaseUser);
-                    void loadWorkspaceData(auth.currentUser);
-                  } else {
-                    setAuthError('Email is not verified yet. Please click the link in your inbox.');
-                  }
-                } catch (err) {
-                  setAuthError(formatAuthError(err));
+                await reload(fbUser);
+                if (auth.currentUser?.emailVerified) {
+                  setFbUser({ ...auth.currentUser });
+                } else {
+                  setAuthError('Not verified yet. Open the link in your inbox, then tap again.');
                 }
               }}
-              className="w-full min-h-[42px] py-2.5 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors"
+              className={`${btnPrimary} w-full`}
             >
-              I&apos;ve Verified — Continue
+              I&apos;ve Verified My Email
             </button>
             <button
               type="button"
               onClick={async () => {
                 setAuthError(null);
                 try {
-                  await sendEmailVerification(firebaseUser);
-                  setAuthStatus(`Verification email resent to ${firebaseUser.email}.`);
+                  await sendEmailVerification(fbUser);
+                  setAuthNotice('Verification email resent.');
                 } catch (err) {
-                  setAuthError(formatAuthError(err));
+                  setAuthError(getAuthErrorMessage(err));
                 }
               }}
-              className="w-full min-h-[40px] py-2 px-5 rounded-lg border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#171B24] text-zinc-800 dark:text-zinc-200 text-xs font-medium hover:bg-zinc-50 dark:hover:bg-white/[0.06] transition-colors"
+              className={`${btnSecondary} w-full`}
             >
               Resend Verification Email
             </button>
             <button
               type="button"
-              onClick={() => {
-                setAuthError(null);
-                setAuthStatus(null);
-                void signOut(auth);
-              }}
-              className="w-full py-2 text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
+              onClick={() => void handleLogout()}
+              className="text-xs font-medium text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6] pt-1"
             >
-              Back to Sign In
+              Sign out
             </button>
           </div>
-        </div>
+        </Surface>
       </div>
     );
   }
 
-  // --- Onboarding Screen (First-Time Student Setup) ---
-  if (needsOnboarding) {
+  // 4. Verified user without profile -> Simplified V1 Onboarding
+  if (!profile) {
     return (
-      <OnboardingView
-        email={firebaseUser.email}
-        obDisplayName={obDisplayName}
-        setObDisplayName={setObDisplayName}
-        obUsername={obUsername}
-        setObUsername={setObUsername}
-        obCollegeName={obCollegeName}
-        setObCollegeName={setObCollegeName}
-        obDepartment={obDepartment}
-        setObDepartment={setObDepartment}
-        obYear={obYear}
-        setObYear={setObYear}
-        obGoals={obGoals}
-        setObGoals={setObGoals}
-        obAvatarId={obAvatarId}
-        setObAvatarId={setObAvatarId}
-        obPhotoDataUrl={obPhotoDataUrl}
-        setObPhotoDataUrl={setObPhotoDataUrl}
-        obPrivacy={obPrivacy}
-        setObPrivacy={setObPrivacy}
-        obShowOnLeaderboard={obShowOnLeaderboard}
-        setObShowOnLeaderboard={setObShowOnLeaderboard}
-        obAddStarter={obAddStarter}
-        setObAddStarter={setObAddStarter}
-        obSubmitting={obSubmitting}
-        onSubmit={handleCompleteOnboarding}
-        onSignOut={() => {
-          setAuthError(null);
-          setAuthStatus(null);
-          signOut(auth);
-        }}
-        errorMessage={authError}
+      <AuthOnboardingView
+        mode="onboarding"
+        authError={authError}
+        authNotice={authNotice}
+        busy={authBusy}
+        defaultDisplayName={fbUser.displayName || ''}
+        defaultEmail={fbUser.email || ''}
+        onGoogleSignIn={handleGoogleSignIn}
+        onEmailSignIn={handleEmailSignIn}
+        onEmailSignUp={handleEmailSignUp}
+        onResetPassword={handleResetPassword}
+        onCompleteOnboarding={handleCompleteOnboarding}
+        onLogout={handleLogout}
       />
     );
   }
 
-  if (loadingWorkspace || !profile) {
+  // 5. Suspended account gate
+  if (privateInfo?.accountStatus === 'suspended') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F6F7F9] dark:bg-[#090B0E]">
-        <div className="text-center flex flex-col items-center gap-3">
-          <BrandLogo size="md" />
-          <div className="space-y-0.5">
-            <p className="font-display text-base font-semibold text-zinc-950 dark:text-white">
-              StrideCampus
-            </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">Opening workspace...</p>
-          </div>
-        </div>
+      <div className="min-h-screen bg-[#FAFBFD] dark:bg-[#0C0E12] flex items-center justify-center p-4">
+        <Surface className="w-full max-w-md p-6 space-y-4 text-center">
+          <h1 className="text-lg font-bold text-[#DC2626] dark:text-[#F87171]">
+            Account Suspended
+          </h1>
+          <p className="text-sm text-[#6B7280] dark:text-[#9CA3AF]">
+            {privateInfo.warningMessage ||
+              'Your account has been suspended pending platform review.'}
+          </p>
+          <button type="button" onClick={() => void handleLogout()} className={`${btnSecondary} w-full`}>
+            Sign Out
+          </button>
+        </Surface>
       </div>
     );
   }
-  const unreadNotifCount = notifications.filter((n) => !n.read).length;
-  const todayDailyXp = getDailyXpEarned(xpLedger, todayDateKey());
-  const levelStats = xpProgressInCurrentLevel(profile.xp);
-  const levelProgressPct = levelStats.percent;
-  const currentAcc: AccessibilityPrefs = privateInfo?.accessibility || {
-    largeText: false,
-    highContrast: false,
-    darkMode:
-      typeof window !== 'undefined'
-        ? window.localStorage.getItem('stridecampus_theme') !== 'light'
-        : true,
-  };
-  const isApprovedOrganiser = Boolean(
-    (organiserRequest?.status === 'approved' &&
-      organiserRequest.collegeId === profile.collegeId) ||
-      isAdminUser
-  );
 
-  const handleDismissAlert = async (alert: SmartSocialAlert) => {
-    setDismissedAlertIds((prev) => [...prev, alert.id]);
-    if (alert.kind === 'social_nudge' && alert.id.startsWith('nudge_')) {
-      const nudgeId = alert.id.slice('nudge_'.length);
-      try {
-        await updateDoc(doc(db, 'challengeNudges', nudgeId), { acknowledged: true });
-        setChallengeNudges((prev) =>
-          prev.map((n) => (n.id === nudgeId ? { ...n, acknowledged: true } : n))
-        );
-      } catch {
-        // Already dismissed locally
-      }
-    }
-  };
-
-  const handleOpenAlertTarget = (alert: SmartSocialAlert) => {
-    if (alert.challengeId) {
-      setInitialRoomChallengeId(alert.challengeId);
-    }
-    setActiveTab(alert.targetTab as NavTab);
-  };
-
-  const handleOpenStreakStoryCard = (habit?: HabitItem) => {
-    const targetHabit =
-      habit ||
-      [...habits]
-        .filter((h) => (h.currentStreak || 0) >= 7)
-        .sort((a, b) => (b.currentStreak || 0) - (a.currentStreak || 0))[0];
-    const streakDays = targetHabit?.currentStreak || profile.streakBest || 7;
-    setShareStoryPayload({
-      kind: 'streak',
-      title: targetHabit
-        ? `${streakDays}-Day ${targetHabit.title} Streak`
-        : `${streakDays}-Day Personal Best Streak`,
-      subtitle: 'Habit Streak Milestone',
-      statLabel: 'CONSISTENT DAYS',
-      statValue: `${streakDays} DAYS`,
-      footerLabel: 'Track your daily habits with friends on StrideCampus',
-      displayName: profile.displayName,
-      username: profile.username,
-      collegeName: profile.collegeName,
-      avatarId: profile.avatarId,
-      photoDataUrl: profile.photoDataUrl,
-      level: profile.level,
-      xp: profile.xp,
-      inviteUrl: typeof window !== 'undefined' ? window.location.origin : '',
-    });
-  };
-
-  const handleOpenChallengeStoryCard = (ch: ChallengeItem, completed = false) => {
-    const part = participations.find((p) => p.challengeId === ch.id);
-    setShareStoryPayload({
-      kind: 'challenge',
-      title: ch.title,
-      subtitle: completed ? 'Challenge Completed' : 'Challenge Room Invite',
-      statLabel: completed ? 'GOAL ACHIEVED' : 'TARGET GOAL',
-      statValue: completed
-        ? `${part?.progressValue ?? ch.targetValue} ${ch.unit}`
-        : `${ch.targetValue} ${ch.unit}`,
-      footerLabel: 'Open direct challenge link on StrideCampus',
-      displayName: profile.displayName,
-      username: profile.username,
-      collegeName: profile.collegeName,
-      avatarId: profile.avatarId,
-      photoDataUrl: profile.photoDataUrl,
-      level: profile.level,
-      xp: profile.xp,
-      inviteUrl:
-        typeof window !== 'undefined'
-          ? `${window.location.origin}/?challenge=${encodeURIComponent(ch.id)}&join=${encodeURIComponent(ch.inviteCode || ch.id)}`
-          : '',
-    });
-  };
-
-  if (isWidgetMode) {
-    return (
-      <HomeWidgetView
-        profile={profile}
-        habits={habits}
-        checkins={checkins}
-        xpLedger={xpLedger}
-        lastXpGain={lastXpGain}
-        onLogHabit={handleLogHabit}
-        onOpenFullApp={() => {
-          setIsWidgetMode(false);
-          if (typeof window !== 'undefined') {
-            const url = new URL(window.location.href);
-            url.searchParams.delete('mode');
-            window.history.replaceState({}, '', url.toString());
-          }
-        }}
-      />
-    );
-  }
-
-  // First-time Post-Sign-In Play Store / Mobile App Permissions Flow
-  if (permissionsWizardOpen && !hasCompletedAppPermissionsSetup(profile.uid)) {
-    return (
-      <MobilePermissionsView
-        uid={profile.uid}
-        displayName={profile.displayName}
-        onComplete={() => setPermissionsWizardOpen(false)}
-      />
-    );
-  }
-
-  type NavGroup = 'workspace' | 'community' | 'insights';
-
-  const navItems: {
-    id: NavTab;
+  // --- MAIN APPLICATION SHELL ---
+  const primaryNavItems: {
+    id: V1PrimaryTab;
     label: string;
-    group: NavGroup;
     icon: React.ComponentType<{ className?: string }>;
-    badge?: number;
   }[] = [
-    { id: 'today', label: 'Home', group: 'workspace', icon: LayoutDashboard },
-    { id: 'habits', label: 'Habits', group: 'workspace', icon: Repeat },
-    { id: 'tasks', label: 'Tasks', group: 'workspace', icon: CheckSquare },
-    { id: 'challenges', label: 'Challenges', group: 'community', icon: Compass },
-    { id: 'social', label: 'Social', group: 'community', icon: Users },
-    { id: 'campus', label: 'Campus', group: 'community', icon: Building2 },
-    { id: 'rewards', label: 'Rewards', group: 'insights', icon: Gift },
-    { id: 'analytics', label: 'Analytics', group: 'insights', icon: BarChart3 },
-    {
-      id: 'notifications',
-      label: 'Activity',
-      group: 'insights',
-      icon: Bell,
-      badge: unreadNotifCount > 0 ? unreadNotifCount : undefined,
-    },
-    { id: 'account', label: 'Settings', group: 'insights', icon: UserIcon },
-    ...(isAdminUser
-      ? [{ id: 'admin' as const, label: 'Admin', group: 'insights' as const, icon: ShieldCheck }]
-      : []),
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'tasks', label: 'Tasks', icon: CheckSquare },
+    { id: 'habits', label: 'Habits', icon: Repeat },
+    { id: 'challenges', label: 'Challenges', icon: Trophy },
+    { id: 'progress', label: 'Progress', icon: BarChart3 },
   ];
 
-  const navGroups: { id: NavGroup; title: string }[] = [
-    { id: 'workspace', title: 'You' },
-    { id: 'community', title: 'Community' },
-    { id: 'insights', title: 'Progress & Account' },
-  ];
-
-  const activeTitleMap: Record<NavTab, { title: string; subtitle: string }> = {
-    today: {
-      title: 'Home',
-      subtitle: 'Today’s habits, tasks, and routines',
-    },
-    tasks: {
-      title: 'Tasks',
-      subtitle: 'Assignments, deadlines, and checklists',
-    },
-    habits: {
-      title: 'Habits & Routines',
-      subtitle: 'Daily habits, step sequences, and 14-day history',
-    },
-    challenges: {
-      title: 'Challenges',
-      subtitle: 'Personal, friend, and campus challenges',
-    },
-    social: {
-      title: 'Friends & Groups',
-      subtitle: 'Connect with students and private study groups',
-    },
-    campus: {
-      title: 'Campus & Leagues',
-      subtitle: 'Colleges, announcements, competitions, and standings',
-    },
-    rewards: {
-      title: 'Rewards & Badges',
-      subtitle: 'Level progress, unlocked badges, and store items',
-    },
-    analytics: {
-      title: 'Analytics',
-      subtitle: 'Weekly consistency trends and habit suggestions',
-    },
-    notifications: {
-      title: 'Activity',
-      subtitle: 'Notifications, reminders, and quiet hours',
-    },
-    account: {
-      title: 'Settings',
-      subtitle: 'Profile, privacy, display, and data export',
-    },
-    admin: {
-      title: 'Admin Console',
-      subtitle: 'College verification, moderation, rewards, and audit logs',
-    },
+  const navigateTo = (dest: ActiveDestination) => {
+    setActiveDest(dest);
+    setAccountMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const mobileTabs: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'today', label: 'Home', icon: LayoutDashboard },
-    { id: 'habits', label: 'Habits', icon: Repeat },
-    { id: 'tasks', label: 'Tasks', icon: CheckSquare },
-    { id: 'challenges', label: 'Challenges', icon: Compass },
-  ];
-  const isMoreTabActive = [
-    'social',
-    'campus',
-    'rewards',
-    'analytics',
-    'notifications',
-    'account',
-    'admin',
-  ].includes(activeTab);
+  const levelInfo = xpProgressInCurrentLevel(profile.xp || 0);
+  const todayStr = todayDateKey();
+  const checkinsTodayCount = checkins.filter(
+    (c) => c.dateKey === todayStr && (c.status === 'completed' || c.status === 'partial')
+  ).length;
+  const tasksCompletedCount = tasks.filter((t) => t.status === 'completed').length;
+
+  // Quick Home-Screen Widget Mode (?mode=widget or toggled from menu)
+  if (widgetMode) {
+    return (
+      <>
+        <HomeWidgetView
+          profile={profile}
+          habits={habits}
+          checkins={checkins}
+          xpLedger={xpLedger}
+          onLogHabit={async (habit, val, dk, isRest) => {
+            await handleLogHabit(habit, val, isRest ? 'rest' : undefined, 'manual', dk);
+          }}
+          onOpenFullApp={() => setWidgetMode(false)}
+          onOpenFocusTimer={() => handleOpenFocusTimer()}
+        />
+        <FocusTimerModal
+          open={focusModalOpen}
+          onClose={() => setFocusModalOpen(false)}
+          tasks={tasks}
+          habits={habits}
+          initialTarget={focusTarget}
+          profileFocusMinutes={profile.focusMinutes || 0}
+          onCompleteSession={handleCompleteFocusSession}
+        />
+      </>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#090B0E] text-zinc-900 dark:text-zinc-100 flex">
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 border-r border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1016] sticky top-0 h-screen">
-        <div className="h-14 px-4 flex items-center border-b border-zinc-200/80 dark:border-white/[0.07] shrink-0">
-          <BrandLockup size="sm" />
+    <div className="min-h-screen bg-[#FAFBFD] dark:bg-[#0C0E12] text-[#111827] dark:text-[#F3F4F6] flex flex-col lg:flex-row">
+      {/* Desktop Left Sidebar (256px, 5 primary destinations + Account trigger) */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 bg-white dark:bg-[#11141B] border-r border-[#E5E7EB] dark:border-white/[0.08] z-30">
+        <div className="h-16 px-5 flex items-center border-b border-[#E5E7EB] dark:border-white/[0.08]">
+          <button type="button" onClick={() => navigateTo('home')} className="text-left">
+            <BrandLockup size="sm" />
+          </button>
         </div>
 
-        <nav aria-label="Primary navigation" className="flex-1 px-2.5 py-3 space-y-4 overflow-y-auto">
-          {navGroups.map((group, groupIdx) => (
-            <div
-              key={group.id}
-              className={
-                groupIdx > 0
-                  ? 'pt-3 border-t border-zinc-200/70 dark:border-white/[0.07] space-y-0.5'
-                  : 'space-y-0.5'
-              }
-            >
-              <p className="px-3 pb-1 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                {group.title}
-              </p>
-              {navItems
-                .filter((item) => item.group === group.id)
-                .map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setActiveTab(item.id)}
-                      className={`relative w-full flex items-center justify-between gap-2.5 px-3 py-2 min-h-[38px] rounded-lg text-[13px] transition-colors ${
-                        active
-                          ? 'bg-blue-50/90 dark:bg-white/[0.07] text-zinc-950 dark:text-white font-semibold'
-                          : 'font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/80 dark:hover:bg-white/[0.04] hover:text-zinc-950 dark:hover:text-zinc-100'
-                      }`}
-                    >
-                      {active && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-blue-600 dark:bg-blue-500"
-                        />
-                      )}
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <Icon
-                          className={`w-[17px] h-[17px] shrink-0 ${
-                            active
-                              ? 'text-blue-600 dark:text-blue-400'
-                              : 'text-zinc-400 dark:text-zinc-500'
-                          }`}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {item.badge !== undefined && (
-                        <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-rose-600 text-white text-[10px] font-mono font-semibold inline-flex items-center justify-center tabular-nums">
-                          {item.badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-            </div>
-          ))}
+        <nav className="flex-1 p-3 space-y-1" aria-label="Primary navigation">
+          {primaryNavItems.map(({ id, label, icon: Icon }) => {
+            const active = activeDest === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => navigateTo(id)}
+                className={`relative w-full min-h-[42px] px-3.5 rounded-lg flex items-center gap-3 text-sm font-medium transition-colors ${
+                  active
+                    ? 'text-[#2563EB] dark:text-[#60A5FA] font-semibold'
+                    : 'text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1A1E29] hover:text-[#111827] dark:hover:text-[#F3F4F6]'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="desktopActiveNav"
+                    transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                    className="absolute inset-0 rounded-lg bg-[#EFF6FF] dark:bg-[#2563EB]/15 border border-[#2563EB]/15 dark:border-[#60A5FA]/15"
+                  />
+                )}
+                <Icon className="relative z-10 w-4.5 h-4.5 shrink-0" />
+                <span className="relative z-10">{label}</span>
+              </button>
+            );
+          })}
         </nav>
 
-        {/* Bottom Profile Summary */}
-        <div className="p-3 border-t border-zinc-200/80 dark:border-white/[0.07] shrink-0">
+        <div className="p-3 space-y-2 border-t border-[#E5E7EB] dark:border-white/[0.08]">
+          <div className="px-1">
+            <PWAInstallButton compact />
+          </div>
+
           <button
             type="button"
-            onClick={() => setActiveTab('account')}
-            className="w-full p-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition-colors text-left space-y-2"
+            onClick={() => navigateTo('notifications')}
+            className={`w-full min-h-[42px] px-3.5 rounded-lg flex items-center justify-between gap-2 text-sm font-medium transition-colors ${
+              activeDest === 'notifications'
+                ? 'bg-[#EFF6FF] text-[#2563EB] dark:bg-[#2563EB]/15 dark:text-[#60A5FA] font-semibold'
+                : 'text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1A1E29]'
+            }`}
           >
-            <div className="flex items-center gap-2.5">
-              <UserAvatar
-                displayName={profile.displayName}
-                avatarId={profile.avatarId}
-                photoDataUrl={profile.photoDataUrl}
-                avatarFrame={profile.avatarFrame}
-                size="sm"
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-zinc-950 dark:text-zinc-100 truncate">
-                  {profile.displayName}
-                </p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums truncate">
-                  Lv {profile.level} · {profile.xp} XP
-                </p>
-              </div>
-            </div>
-            <div className="h-1 rounded-full bg-zinc-200 dark:bg-white/[0.08] overflow-hidden">
-              <div
-                className="h-full bg-blue-600 dark:bg-blue-500 rounded-full transition-all duration-300"
-                style={{ width: `${levelProgressPct}%` }}
-              />
+            <span className="inline-flex items-center gap-3">
+              <Bell className="w-4 h-4 shrink-0" />
+              Notifications
+            </span>
+            {unreadNotifCount > 0 && (
+              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#DC2626] text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
+                {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAccountMenuOpen(true)}
+            className="w-full min-h-[50px] px-3 py-2 rounded-lg flex items-center gap-3 hover:bg-[#F3F4F6] dark:hover:bg-[#1A1E29] transition-colors text-left"
+          >
+            <InitialAvatar name={profile.displayName} size="sm" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-[#111827] dark:text-[#F3F4F6] truncate">
+                {profile.displayName}
+              </p>
+              <motion.p
+                key={`sidebar-xp-${profile.xp || 0}`}
+                initial={{ scale: 1.08, color: '#059669' }}
+                animate={{ scale: 1, color: '#6B7280' }}
+                transition={{ duration: 0.35 }}
+                className="text-[11px] dark:text-[#9CA3AF] tabular-nums truncate"
+              >
+                Level {levelInfo.level} · {(profile.xp || 0).toLocaleString()} XP · {profile.coins || 0}c
+              </motion.p>
             </div>
           </button>
         </div>
       </aside>
 
-      {/* Mobile "Menu" Bottom Sheet */}
-      {mobileMoreOpen && (
-        <div
-          className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label="More app sections"
-        >
-          <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
-            onClick={() => setMobileMoreOpen(false)}
-          />
-          <div className="relative z-10 w-full bg-white dark:bg-[#11141B] border-t border-zinc-200 dark:border-white/[0.1] rounded-t-2xl px-5 pt-3 pb-7 pb-safe max-h-[82vh] overflow-y-auto space-y-4">
-            <div className="w-9 h-1 rounded-full bg-zinc-300 dark:bg-white/[0.18] mx-auto" />
+      {/* Mobile Compact Header (< lg, 56px) */}
+      <header className="lg:hidden sticky top-0 z-30 h-14 px-4 bg-[#FAFBFD]/90 dark:bg-[#0C0E12]/90 backdrop-blur-md border-b border-[#E5E7EB]/90 dark:border-white/[0.08] flex items-center justify-between gap-3">
+        <button type="button" onClick={() => navigateTo('home')} className="text-left">
+          <BrandLockup size="sm" />
+        </button>
 
-            <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-50 dark:bg-[#171B24] border border-zinc-200/80 dark:border-white/[0.07]">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('account');
-                  setMobileMoreOpen(false);
-                }}
-                className="flex items-center gap-3 min-w-0 text-left flex-1"
-              >
-                <UserAvatar
-                  displayName={profile.displayName}
-                  avatarId={profile.avatarId}
-                  photoDataUrl={profile.photoDataUrl}
-                  avatarFrame={profile.avatarFrame}
-                  size="sm"
-                />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-zinc-950 dark:text-white truncate">
-                    {profile.displayName}
-                  </p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums truncate">
-                    Lv {profile.level} · {profile.xp} XP · {todayDailyXp}/{DAILY_XP_CAP} today
-                  </p>
-                </div>
-              </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => handleOpenFocusTimer()}
+            aria-label="Open Focus Timer"
+            className="w-10 h-10 rounded-lg flex items-center justify-center text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#F3F4F6] dark:hover:bg-[#1A1E29]"
+          >
+            <Timer className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo('notifications')}
+            aria-label="Notifications"
+            className="relative w-10 h-10 rounded-lg flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1A1E29]"
+          >
+            <Bell className="w-5 h-5" />
+            {unreadNotifCount > 0 && (
+              <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAccountMenuOpen(true)}
+            aria-label="Open account menu"
+            className="w-10 h-10 rounded-full flex items-center justify-center"
+          >
+            <InitialAvatar name={profile.displayName} size="sm" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      <main className="flex-1 lg:pl-64 pb-24 lg:pb-10">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5">
+          {privateInfo?.warningMessage && (
+            <div className="rounded-xl border border-amber-500/35 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
+              Account notice: {privateInfo.warningMessage}
+            </div>
+          )}
+
+          <OfflineBanner
+            isOnline={isOnline}
+            queuedCount={offlineQueue.filter((d) => d.ownerId === fbUser.uid).length}
+            onSync={handleSyncOfflineQueue}
+            syncing={syncingOffline}
+          />
+
+          {(activeDest === 'social' || activeDest === 'campus' || activeDest === 'rewards') && (
+            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() =>
-                  void handleSavePreferences({
-                    accessibility: { ...currentAcc, darkMode: !currentAcc.darkMode },
-                  })
+                  navigateTo(activeDest === 'rewards' ? 'progress' : 'challenges')
                 }
-                aria-label={currentAcc.darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-                className="p-2.5 min-w-[44px] min-h-[44px] rounded-lg border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1016] text-zinc-700 dark:text-zinc-200 flex items-center justify-center shrink-0"
+                className={`${btnSecondary} min-h-[36px] px-3 text-xs`}
               >
-                {currentAcc.darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Back
               </button>
+              <span className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">
+                {activeDest === 'social'
+                  ? 'Study Partners & Squads'
+                  : activeDest === 'campus'
+                    ? 'Campus & Leagues'
+                    : 'Coins & Rewards Store'}
+              </span>
             </div>
+          )}
 
-            <div className="grid grid-cols-2 gap-2.5">
-              {(
-                [
-                  { id: 'social' as NavTab, label: 'Social & Groups', icon: Users },
-                  { id: 'campus' as NavTab, label: 'Campus & Leagues', icon: Building2 },
-                  { id: 'rewards' as NavTab, label: 'Rewards & Quests', icon: Gift },
-                  { id: 'analytics' as NavTab, label: 'Analytics & AI', icon: BarChart3 },
-                  {
-                    id: 'notifications' as NavTab,
-                    label: 'Activity & Alerts',
-                    icon: Bell,
-                    badge: unreadNotifCount + smartAlerts.length,
-                  },
-                  { id: 'account' as NavTab, label: 'Settings & Profile', icon: UserIcon },
-                ] as {
-                  id: NavTab;
-                  label: string;
-                  icon: React.ComponentType<{ className?: string }>;
-                  badge?: number;
-                }[]
-              ).map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      setMobileMoreOpen(false);
-                    }}
-                    className={`flex items-center justify-between gap-2 px-3.5 py-3 min-h-[48px] rounded-xl border text-left transition-colors ${
-                      active
-                        ? 'border-blue-600 bg-blue-500/[0.1] text-blue-700 dark:text-blue-300 font-semibold'
-                        : 'border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#171B24] text-zinc-800 dark:text-zinc-100 font-medium'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0 text-xs">
-                      <Icon className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {item.badge !== undefined && item.badge > 0 && (
-                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono font-semibold inline-flex items-center justify-center shrink-0">
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeDest}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16, ease: 'easeOut' }}
+            >
+              {activeDest === 'home' && (
+                <TodayView
+                  profile={profile}
+                  tasks={tasks}
+                  habits={habits}
+                  checkins={checkins}
+                  dailyXpUsed={dailyXpUsed}
+                  timetableSlots={privateInfo?.timetableSlots || []}
+                  onToggleTask={handleToggleTask}
+                  onQuickLogHabit={(h, v) => handleLogHabit(h, v)}
+                  onNavigateTab={(tab) => navigateTo(tab)}
+                  onOpenAccountMenu={() => setAccountMenuOpen(true)}
+                  onOpenFocusTimer={handleOpenFocusTimer}
+                  onBalanceOverload={handleBalanceOverload}
+                  onProtectHabitStreak={handleProtectHabitStreak}
+                />
+              )}
 
-              <button
+              {activeDest === 'tasks' && (
+                <TasksView
+                  tasks={tasks}
+                  timetableSlots={privateInfo?.timetableSlots || []}
+                  aiConsentGranted={Boolean(privateInfo?.aiConsentGranted)}
+                  onCreateTask={handleCreateTask}
+                  onUpdateTask={handleUpdateTask}
+                  onToggleTask={handleToggleTask}
+                  onDeleteTask={handleDeleteTask}
+                  onSaveTimetable={(slots) => handleUpdatePrivatePrefs({ timetableSlots: slots })}
+                  onToggleAiConsent={(next) => handleUpdatePrivatePrefs({ aiConsentGranted: next })}
+                  onStartFocus={(task) => handleOpenFocusTimer({ kind: 'task', id: task.id })}
+                  onBalanceOverload={handleBalanceOverload}
+                  onGenerateAiSubtasks={handleGenerateAiSubtasks}
+                />
+              )}
+
+              {activeDest === 'habits' && (
+                <HabitsRoutinesView
+                  habits={habits}
+                  checkins={checkins}
+                  streakFreezes={profile.streakFreezes || 0}
+                  aiConsentGranted={Boolean(privateInfo?.aiConsentGranted)}
+                  onCreateHabit={handleCreateHabit}
+                  onUpdateHabit={handleUpdateHabit}
+                  onDeleteHabit={handleDeleteHabit}
+                  onLogHabit={(h, v, s) => handleLogHabit(h, v, s)}
+                  onProtectHabitStreak={handleProtectHabitStreak}
+                  onStartFocus={(habit) => handleOpenFocusTimer({ kind: 'habit', id: habit.id })}
+                  onToggleAiConsent={(next) => handleUpdatePrivatePrefs({ aiConsentGranted: next })}
+                  onGenerateAiRecommendations={handleGenerateAiRecommendations}
+                />
+              )}
+
+              {activeDest === 'challenges' && (
+                <ChallengesView
+                  uid={fbUser.uid}
+                  challenges={challenges}
+                  myParticipations={myParticipations}
+                  onCreateChallenge={handleCreateChallenge}
+                  onJoinChallenge={handleJoinChallenge}
+                  onLeaveChallenge={handleLeaveChallenge}
+                  onLogChallengeProgress={handleLogChallengeProgress}
+                  onReportChallenge={handleReportChallenge}
+                  onNavigateSocial={() => navigateTo('social')}
+                  onNavigateCampus={() => navigateTo('campus')}
+                />
+              )}
+
+              {activeDest === 'progress' && (
+                <AnalyticsAiView
+                  profile={profile}
+                  tasks={tasks}
+                  habits={habits}
+                  checkins={checkins}
+                  xpLedger={xpLedger}
+                  aiConsentGranted={Boolean(privateInfo?.aiConsentGranted)}
+                  onStartNow={() => navigateTo('home')}
+                  onToggleAiConsent={(next) => handleUpdatePrivatePrefs({ aiConsentGranted: next })}
+                  onRequestStudyCoach={handleRequestStudyCoach}
+                  onOpenRewards={() => navigateTo('rewards')}
+                />
+              )}
+
+              {activeDest === 'social' && (
+                <SocialGroupsView
+                  profile={profile}
+                  publicStudents={publicStudents}
+                  friendships={friendships}
+                  groups={groups}
+                  groupFeeds={groupFeeds}
+                  sharedFriendHabits={sharedFriendHabits}
+                  onSendFriendRequest={handleSendFriendRequest}
+                  onRespondFriendRequest={handleRespondFriendRequest}
+                  onRemoveFriend={handleRemoveFriend}
+                  onCreateGroup={handleCreateGroup}
+                  onPostGroupMessage={handlePostGroupMessage}
+                  onCheerGroupPost={handleCheerGroupPost}
+                  onContributeGroupGoal={handleContributeGroupGoal}
+                  onLoadGroupFeed={handleLoadGroupFeed}
+                  onInviteToGroup={handleInviteToGroup}
+                  onUpdateGroupSettings={handleUpdateGroupSettings}
+                  onLaunchGroupChallenge={() => navigateTo('challenges')}
+                />
+              )}
+
+              {activeDest === 'campus' && (
+                <CampusLeaguesView
+                  profile={profile}
+                  isAdmin={isAdminUser}
+                  colleges={colleges}
+                  announcements={announcements}
+                  organiserRequest={organiserRequest}
+                  competitions={competitions}
+                  competitionEntries={competitionEntries}
+                  challenges={challenges}
+                  groups={groups}
+                  publicStudents={publicStudents}
+                  friendships={friendships}
+                  onJoinCollege={handleJoinCollege}
+                  onRegisterCollege={handleRegisterCollege}
+                  onApplyOrganiser={handleApplyOrganiser}
+                  onPostAnnouncement={handlePostAnnouncement}
+                  onRsvpAnnouncement={handleRsvpAnnouncement}
+                  onCreateCompetition={handleCreateCompetition}
+                  onJoinCompetition={handleJoinCompetition}
+                  onLoadCompetitionEntries={handleLoadCompetitionEntries}
+                  onUpdateCompetition={handleUpdateCompetition}
+                  onReportTarget={handleReportTarget}
+                />
+              )}
+
+              {activeDest === 'rewards' && (
+                <RewardsQuestsView
+                  profile={profile}
+                  rewards={rewards}
+                  redemptions={redemptions}
+                  xpLedger={xpLedger}
+                  checkinsTodayCount={checkinsTodayCount}
+                  tasksCompletedCount={tasksCompletedCount}
+                  joinedChallengesCount={myParticipations.length}
+                  onRedeemReward={handleRedeemReward}
+                  onBuyStoreItem={handleBuyStoreItem}
+                  onEquipAvatarFrame={handleEquipAvatarFrame}
+                  onClaimQuest={handleClaimQuest}
+                />
+              )}
+
+              {(activeDest === 'profile' ||
+                activeDest === 'settings' ||
+                activeDest === 'notifications' ||
+                activeDest === 'help') && (
+                <AccountNotificationsView
+                  section={activeDest}
+                  profile={profile}
+                  privateInfo={privateInfo}
+                  notifications={notifications}
+                  sessions={sessions}
+                  supportTickets={supportTickets}
+                  themeChoice={themeChoice}
+                  isOnline={isOnline}
+                  offlineQueueCount={offlineQueue.filter((d) => d.ownerId === fbUser.uid).length}
+                  syncingOffline={syncingOffline}
+                  onChangeTheme={setThemeChoice}
+                  onUpdateProfile={handleUpdateProfile}
+                  onUpdatePrivatePrefs={handleUpdatePrivatePrefs}
+                  onMarkNotificationRead={handleMarkNotificationRead}
+                  onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+                  onRevokeSession={handleRevokeSession}
+                  onSyncOffline={handleSyncOfflineQueue}
+                  onExportPersonalData={handleExportPersonalData}
+                  onDeactivateAccount={handleDeactivateAccount}
+                  onDeleteAccount={handleDeleteAccount}
+                  onSubmitSupportTicket={handleSubmitSupportTicket}
+                  onLogout={handleLogout}
+                />
+              )}
+
+              {activeDest === 'admin' && isAdminUser && (
+                <AdminModerationView
+                  reports={reports}
+                  auditLogs={auditLogs}
+                  allUsers={adminUsers}
+                  challenges={challenges}
+                  supportTickets={supportTickets}
+                  onResolveReport={handleResolveReport}
+                  onWarnOrSuspendUser={handleWarnOrSuspendUser}
+                  onFlagChallenge={handleFlagChallenge}
+                  onReplySupportTicket={handleReplySupportTicket}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </main>
+
+      {/* Mobile Fixed Bottom 5-Tab Bar (< lg) */}
+      <nav
+        aria-label="Mobile primary navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/92 dark:bg-[#11141B]/92 backdrop-blur-md border-t border-[#E5E7EB] dark:border-white/[0.08] pb-safe"
+      >
+        <div className="grid grid-cols-5 h-16">
+          {primaryNavItems.map(({ id, label, icon: Icon }) => {
+            const active = activeDest === id;
+            return (
+              <motion.button
+                key={id}
                 type="button"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  setIsWidgetMode(true);
-                }}
-                className="flex items-center gap-2.5 px-3.5 py-3 min-h-[48px] rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#171B24] text-zinc-800 dark:text-zinc-100 text-xs font-medium text-left"
+                whileTap={{ scale: 0.92 }}
+                onClick={() => navigateTo(id)}
+                className={`relative flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors ${
+                  active
+                    ? 'text-[#2563EB] dark:text-[#60A5FA]'
+                    : 'text-[#6B7280] dark:text-[#9CA3AF]'
+                }`}
               >
-                <Smartphone className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
-                <span className="truncate">Home Widget</span>
-              </button>
+                {active && (
+                  <motion.span
+                    layoutId="mobileBottomActiveTab"
+                    transition={{ type: 'spring', stiffness: 480, damping: 34 }}
+                    className="absolute top-0 w-7 h-[2.5px] rounded-b-full bg-[#2563EB] dark:bg-[#60A5FA]"
+                  />
+                )}
+                <Icon className="w-5 h-5" />
+                <span className="text-[11px] font-semibold leading-none">{label}</span>
+              </motion.button>
+            );
+          })}
+        </div>
+      </nav>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  setPermissionsWizardOpen(true);
-                }}
-                className="flex items-center gap-2.5 px-3.5 py-3 min-h-[48px] rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#171B24] text-zinc-800 dark:text-zinc-100 text-xs font-medium text-left"
-              >
-                <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span className="truncate">App Permissions</span>
-              </button>
+      {/* Focus Timer & Ambient Sound Modal */}
+      <FocusTimerModal
+        open={focusModalOpen}
+        onClose={() => setFocusModalOpen(false)}
+        tasks={tasks}
+        habits={habits}
+        initialTarget={focusTarget}
+        profileFocusMinutes={profile.focusMinutes || 0}
+        onCompleteSession={handleCompleteFocusSession}
+      />
 
-              {isAdminUser && (
+      {/* Account Menu Sheet */}
+      <AnimatePresence>
+        {accountMenuOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setAccountMenuOpen(false);
+            }}
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Account menu"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 28, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.98 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+              className="w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl bg-[#11141B] text-[#F3F4F6] border border-white/[0.1] overflow-hidden shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            >
+              {/* Mobile drag handle */}
+              <div className="sm:hidden -mt-2 flex justify-center">
+                <span className="w-9 h-1 rounded-full bg-white/20" />
+              </div>
+
+              {/* Top Close Button + Centered Profile Hero */}
+              <div className="relative flex flex-col items-center text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => setAccountMenuOpen(false)}
+                  aria-label="Close account menu"
+                  className="absolute right-0 top-0 w-9 h-9 rounded-lg flex items-center justify-center text-[#9CA3AF] hover:text-white hover:bg-white/[0.08] transition-colors"
+                >
+                  <X className="w-4.5 h-4.5" />
+                </button>
+
+                <InitialAvatar name={profile.displayName} size="xl" />
+
+                <h2 className="mt-3 text-lg font-bold tracking-tight text-white">
+                  {profile.displayName}
+                </h2>
+                <motion.p
+                  key={`sheet-xp-${profile.xp || 0}`}
+                  initial={{ scale: 1.1, color: '#34D399' }}
+                  animate={{ scale: 1, color: '#9CA3AF' }}
+                  transition={{ duration: 0.35 }}
+                  className="text-xs tabular-nums mt-0.5"
+                >
+                  Level {levelInfo.level} · {(profile.xp || 0).toLocaleString()} XP · {profile.coins || 0} Coins · {profile.streakFreezes || 0} Shields
+                </motion.p>
+
+                <div className="mt-3 w-full max-w-[230px] h-2 rounded-full bg-white/[0.08] overflow-hidden">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${Math.max(10, levelInfo.percent)}%` }}
+                    transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                    className="h-full rounded-full bg-[#2563EB]"
+                  />
+                </div>
+              </div>
+
+              {/* Quick Tools & Community Gateways */}
+              <div className="rounded-xl bg-[#181C26] border border-white/[0.07] divide-y divide-white/[0.07] overflow-hidden">
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveTab('admin');
-                    setMobileMoreOpen(false);
+                    setAccountMenuOpen(false);
+                    handleOpenFocusTimer();
                   }}
-                  className="col-span-2 flex items-center justify-center gap-2 px-3.5 py-3 min-h-[48px] rounded-xl border border-blue-500/30 bg-blue-500/[0.08] text-blue-700 dark:text-blue-300 text-xs font-semibold"
+                  className="w-full min-h-[44px] px-4 flex items-center justify-between gap-3 text-sm font-medium text-[#F3F4F6] hover:bg-white/[0.05] transition-colors"
                 >
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span>Open Admin Console</span>
+                  <span className="inline-flex items-center gap-3">
+                    <Timer className="w-4 h-4 text-[#60A5FA]" />
+                    <span>Focus Timer</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#6B7280]" />
                 </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+                <button
+                  type="button"
+                  onClick={() => navigateTo('rewards')}
+                  className="w-full min-h-[44px] px-4 flex items-center justify-between gap-3 text-sm font-medium text-[#F3F4F6] hover:bg-white/[0.05] transition-colors"
+                >
+                  <span className="inline-flex items-center gap-3">
+                    <Coins className="w-4 h-4 text-amber-400" />
+                    <span>Rewards &amp; Streak Shields</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#6B7280]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('social')}
+                  className="w-full min-h-[44px] px-4 flex items-center justify-between gap-3 text-sm font-medium text-[#F3F4F6] hover:bg-white/[0.05] transition-colors"
+                >
+                  <span className="inline-flex items-center gap-3">
+                    <Users className="w-4 h-4 text-[#34D399]" />
+                    <span>Study Partners &amp; Squads</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#6B7280]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('campus')}
+                  className="w-full min-h-[44px] px-4 flex items-center justify-between gap-3 text-sm font-medium text-[#F3F4F6] hover:bg-white/[0.05] transition-colors"
+                >
+                  <span className="inline-flex items-center gap-3">
+                    <Building2 className="w-4 h-4 text-[#60A5FA]" />
+                    <span>Campus &amp; Leagues</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#6B7280]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    setWidgetMode(true);
+                  }}
+                  className="w-full min-h-[44px] px-4 flex items-center justify-between gap-3 text-sm font-medium text-[#F3F4F6] hover:bg-white/[0.05] transition-colors"
+                >
+                  <span className="inline-flex items-center gap-3">
+                    <Smartphone className="w-4 h-4 text-[#9CA3AF]" />
+                    <span>Quick Widget Mode</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#6B7280]" />
+                </button>
+              </div>
 
-      {/* Main App Viewport */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean Top Header */}
-        <header className="h-14 bg-white/90 dark:bg-[#090B0E]/85 backdrop-blur-md border-b border-zinc-200/80 dark:border-white/[0.07] px-4 md:px-6 flex items-center justify-between gap-3 sticky top-0 z-30">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="lg:hidden shrink-0">
-              <BrandLogo size="sm" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="font-display text-sm sm:text-[15px] font-semibold text-zinc-950 dark:text-white truncate">
-                {activeTitleMap[activeTab].title}
-              </h1>
-              <p className="hidden xl:block text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                {activeTitleMap[activeTab].subtitle}
-              </p>
-            </div>
-          </div>
+              {/* Grouped Account Menu Rows */}
+              <div className="rounded-xl bg-[#181C26] border border-white/[0.07] divide-y divide-white/[0.07] overflow-hidden">
+                {(
+                  [
+                    { id: 'profile', label: 'Profile', icon: UserIcon },
+                    { id: 'settings', label: 'Settings', icon: Settings },
+                    {
+                      id: 'notifications',
+                      label: 'Notifications',
+                      icon: Bell,
+                      badge: unreadNotifCount,
+                    },
+                    { id: 'help', label: 'Help & Support', icon: HelpCircle },
+                    { id: 'help', label: 'About StrideCampus', icon: Info },
+                    ...(isAdminUser
+                      ? [{ id: 'admin' as const, label: 'Admin Console', icon: ShieldCheck }]
+                      : []),
+                  ] as {
+                    id: V1AccountView;
+                    label: string;
+                    icon: React.ComponentType<{ className?: string }>;
+                    badge?: number;
+                  }[]
+                ).map(({ id, label, icon: Icon, badge }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => navigateTo(id)}
+                    className="w-full min-h-[44px] px-4 flex items-center justify-between gap-3 text-sm font-medium text-[#F3F4F6] hover:bg-white/[0.05] transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-3">
+                      <Icon className="w-4.5 h-4.5 text-[#9CA3AF]" />
+                      <span>{label}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-2">
+                      {badge && badge > 0 ? (
+                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#DC2626] text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
+                          {badge > 9 ? '9+' : badge}
+                        </span>
+                      ) : null}
+                      <ChevronRight className="w-4 h-4 text-[#6B7280]" />
+                    </span>
+                  </button>
+                ))}
+              </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-xs">
-            {!isOnline && (
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium whitespace-nowrap shrink-0">
-                <WifiOff className="w-3.5 h-3.5" />
-                Offline
-              </span>
-            )}
-
-            <button
-              type="button"
-              onClick={() =>
-                void handleSavePreferences({
-                  accessibility: { ...currentAcc, darkMode: !currentAcc.darkMode },
-                })
-              }
-              aria-label={currentAcc.darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={currentAcc.darkMode ? 'Light mode' : 'Dark mode'}
-              className="hidden lg:inline-flex w-9 h-9 rounded-lg items-center justify-center hover:bg-zinc-100 dark:hover:bg-white/[0.06] text-zinc-600 dark:text-zinc-300 transition-colors"
-            >
-              {currentAcc.darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('notifications')}
-              aria-label="Open activity and notifications"
-              className="relative w-10 h-10 rounded-lg flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-white/[0.06] text-zinc-600 dark:text-zinc-300 transition-colors"
-            >
-              <Bell className="w-[18px] h-[18px]" />
-              {unreadNotifCount + smartAlerts.length > 0 && (
-                <span className="absolute top-1.5 right-1.5 min-w-[15px] h-[15px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-mono font-semibold flex items-center justify-center tabular-nums">
-                  {unreadNotifCount + smartAlerts.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('account')}
-              aria-label="Account settings"
-              className="w-9 h-9 rounded-full flex items-center justify-center ring-1 ring-transparent hover:ring-zinc-300 dark:hover:ring-white/[0.15] transition-all shrink-0"
-            >
-              <UserAvatar
-                displayName={profile.displayName}
-                avatarId={profile.avatarId}
-                photoDataUrl={profile.photoDataUrl}
-                avatarFrame={profile.avatarFrame}
-                size="sm"
-              />
-            </button>
-          </div>
-        </header>
-
-        {!isOnline && (
-          <div className="sm:hidden bg-amber-500/10 border-b border-amber-500/20 px-4 py-1.5 flex items-center justify-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-            <WifiOff className="w-3 h-3" />
-            Offline mode — changes sync automatically
-          </div>
-        )}
-
-        {/* Floating Feedback Toast */}
-        {toast && (
-          <div className="fixed bottom-20 lg:bottom-5 right-4 sm:right-5 z-50 max-w-sm w-full px-4 sm:px-0 pointer-events-none">
-            <div
-              role="status"
-              className={`pointer-events-auto px-4 py-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${
-                toast.tone === 'error'
-                  ? 'bg-rose-950/95 border-rose-500/40 text-rose-100'
-                  : 'bg-[#171B24] border-white/[0.12] text-zinc-100'
-              }`}
-            >
-              <span className="leading-snug">{toast.text}</span>
               <button
                 type="button"
-                onClick={() => setToast(null)}
-                aria-label="Dismiss message"
-                className="p-1 rounded-md text-zinc-400 hover:text-white shrink-0"
+                onClick={() => void handleLogout()}
+                className="w-full min-h-[46px] rounded-xl bg-[#DC2626]/15 hover:bg-[#DC2626]/25 border border-[#DC2626]/25 text-[#F87171] text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
               >
-                <X className="w-3.5 h-3.5" />
+                <LogOut className="w-4 h-4" />
+                <span>Log Out</span>
               </button>
-            </div>
-          </div>
+            </motion.div>
+          </motion.div>
         )}
+      </AnimatePresence>
 
-        {/* Active Module Content */}
-        <main className="flex-1 p-4 md:p-6 pb-24 lg:pb-8 max-w-6xl w-full mx-auto">
-          {activeTab === 'today' && (
-            <TodayView
-              profile={profile}
-              tasks={tasks}
-              habits={habits}
-              routines={routines}
-              checkins={checkins}
-              xpLedger={xpLedger}
-              offlineQueue={offlineQueue}
-              isOnline={isOnline}
-              notificationPrefs={privateInfo?.notificationPrefs}
-              quietHours={privateInfo?.quietHours}
-              smartAlerts={smartAlerts}
-              lastXpGain={lastXpGain}
-              onDismissAlert={(alert) => void handleDismissAlert(alert)}
-              onOpenAlertTarget={handleOpenAlertTarget}
-              onOpenWidgetMode={() => setIsWidgetMode(true)}
-              onShareStreakCard={handleOpenStreakStoryCard}
-              onToggleTask={handleToggleTask}
-              onLogHabit={handleLogHabit}
-              onRunRoutine={handleRunRoutine}
-              onSyncOfflineQueue={handleSyncOfflineQueue}
-              onNavigate={(tab) => setActiveTab(tab as NavTab)}
-            />
-          )}
-
-          {activeTab === 'tasks' && (
-            <TasksView
-              tasks={tasks}
-              onCreateTask={handleCreateTask}
-              onUpdateTask={handleUpdateTask}
-              onToggleTask={handleToggleTask}
-              onToggleSubtask={handleToggleSubtask}
-              onRescheduleTask={handleRescheduleTask}
-              onDeleteTask={handleDeleteTask}
-              onExportICS={handleExportICS}
-            />
-          )}
-
-          {activeTab === 'habits' && (
-            <HabitsRoutinesView
-              habits={habits}
-              routines={routines}
-              checkins={checkins}
-              onCreateHabit={handleCreateHabit}
-              onUpdateHabit={handleUpdateHabit}
-              onUpdateHabitStatus={handleUpdateHabitStatus}
-              onDeleteHabit={handleDeleteHabit}
-              onCreateRoutine={handleCreateRoutine}
-              onUpdateRoutine={handleUpdateRoutine}
-              onDeleteRoutine={handleDeleteRoutine}
-              onUpdateRoutineOrder={handleUpdateRoutineOrder}
-              onRunRoutine={handleRunRoutine}
-              onLogHabit={handleLogHabit}
-              onShareStreakCard={handleOpenStreakStoryCard}
-            />
-          )}
-
-          {activeTab === 'challenges' && (
-            <ChallengesView
-              profile={profile}
-              isAdmin={isAdminUser}
-              challenges={challenges}
-              participations={participations}
-              submissions={submissions.filter((s) => s.userId === profile.uid)}
-              peerSubmissions={peerSubmissions}
-              challengeInvites={challengeInvites}
-              friends={friendships
-                .filter((f) => f.status === 'accepted')
-                .map((f) => {
-                  const otherId = f.participants.find((id) => id !== profile.uid) || '';
-                  return publicStudents.find((s) => s.uid === otherId);
-                })
-                .filter((u): u is UserProfile => Boolean(u))}
-              roomParticipantsMap={roomParticipantsMap}
-              sentNudgesToday={sentNudgesToday}
-              initialRoomChallengeId={initialRoomChallengeId}
-              onClearInitialRoom={() => setInitialRoomChallengeId(null)}
-              onLoadRoomParticipants={handleLoadRoomParticipants}
-              onSendChallengeNudge={handleSendChallengeNudge}
-              onOpenShareCard={handleOpenChallengeStoryCard}
-              isApprovedOrganiser={isApprovedOrganiser}
-              onCreateChallenge={handleCreateChallenge}
-              onJoinChallenge={handleJoinChallenge}
-              onLeaveChallenge={handleLeaveChallenge}
-              onLogChallengeProgress={handleLogChallengeProgress}
-              onJoinByInviteCode={handleJoinByInviteCode}
-              onInviteFriendToChallenge={handleInviteFriendToChallenge}
-              onRespondChallengeInvite={handleRespondChallengeInvite}
-              onReviewPeerSubmission={handleReviewPeerSubmission}
-              onReportTarget={handleReportTarget}
-              onAppealSubmission={handleAppealSubmission}
-            />
-          )}
-
-          {activeTab === 'social' && (
-            <SocialGroupsView
-              profile={profile}
-              publicStudents={publicStudents}
-              friendships={friendships}
-              groups={groups}
-              groupFeeds={groupFeeds}
-              sharedFriendHabits={sharedFriendHabits}
-              onSendFriendRequest={handleSendFriendRequest}
-              onRespondFriendRequest={handleRespondFriendRequest}
-              onRemoveFriend={handleRemoveFriend}
-              onCreateGroup={handleCreateGroup}
-              onPostGroupMessage={handlePostGroupMessage}
-              onCheerGroupPost={handleCheerGroupPost}
-              onContributeGroupGoal={handleContributeGroupGoal}
-              onLoadGroupFeed={loadGroupFeed}
-              onInviteToGroup={handleInviteToGroup}
-              onUpdateGroupSettings={handleUpdateGroupSettings}
-              onLaunchGroupChallenge={() => setActiveTab('challenges')}
-            />
-          )}
-
-          {activeTab === 'campus' && (
-            <CampusLeaguesView
-              profile={profile}
-              isAdmin={isAdminUser}
-              colleges={colleges}
-              announcements={announcements}
-              organiserRequest={organiserRequest}
-              competitions={competitions}
-              competitionEntries={competitionEntries}
-              challenges={challenges}
-              groups={groups}
-              publicStudents={publicStudents}
-              friendships={friendships}
-              onJoinCollege={handleJoinCollege}
-              onRegisterCollege={handleRegisterCollege}
-              onApplyOrganiser={handleApplyOrganiser}
-              onPostAnnouncement={handlePostAnnouncement}
-              onRsvpAnnouncement={handleRsvpAnnouncement}
-              onCreateCompetition={handleCreateCompetition}
-              onJoinCompetition={handleJoinCompetition}
-              onLoadCompetitionEntries={handleLoadCompetitionEntries}
-              onUpdateCompetition={handleUpdateCompetition}
-              onReportTarget={handleReportTarget}
-            />
-          )}
-
-          {activeTab === 'rewards' && (
-            <RewardsQuestsView
-              profile={profile}
-              rewards={rewards}
-              redemptions={redemptions.filter((r) => r.userId === profile.uid)}
-              xpLedger={xpLedger}
-              checkinsTodayCount={
-                checkins.filter(
-                  (c) =>
-                    c.dateKey === todayDateKey() &&
-                    (c.status === 'completed' || c.status === 'partial')
-                ).length
-              }
-              tasksCompletedCount={tasks.filter((t) => t.status === 'completed').length}
-              joinedChallengesCount={participations.length}
-              onRedeemReward={handleRedeemReward}
-              onEquipAvatarFrame={handleEquipAvatarFrame}
-              onClaimQuest={handleClaimQuest}
-            />
-          )}
-
-          {activeTab === 'analytics' && (
-            <AnalyticsAiView
-              profile={profile}
-              tasks={tasks}
-              habits={habits}
-              routines={routines}
-              participations={participations}
-              checkins={checkins}
-              onAddRecommendedHabit={handleCreateHabit}
-            />
-          )}
-
-          {(activeTab === 'notifications' || activeTab === 'account') && (
-            <AccountNotificationsView
-              mode={activeTab}
-              profile={profile}
-              isAdmin={isAdminUser}
-              privateInfo={privateInfo}
-              notifications={notifications}
-              smartAlerts={smartAlerts}
-              sessions={sessions}
-              currentSessionId={currentSessionId}
-              supportTickets={supportTickets.filter((t) => t.userId === profile.uid)}
-              onOpenAlertTarget={handleOpenAlertTarget}
-              onDismissAlert={(alert) => void handleDismissAlert(alert)}
-              onOpenWidgetMode={() => setIsWidgetMode(true)}
-              onOpenPermissionsSetup={() => setPermissionsWizardOpen(true)}
-              onMarkNotificationRead={handleMarkNotificationRead}
-              onSaveProfile={handleSaveProfile}
-              onSavePreferences={handleSavePreferences}
-              onRevokeSession={handleRevokeSession}
-              onSubmitSupportTicket={handleSubmitSupportTicket}
-              onDeleteAccountPermanently={handleDeleteAccountPermanently}
-              onExportData={handleExportPersonalData}
-              onSignOut={async () => {
-                await signOut(auth);
-              }}
-            />
-          )}
-
-          {activeTab === 'admin' && isAdminUser && (
-            <AdminModerationView
-              colleges={colleges}
-              organiserRequests={allOrganiserRequests}
-              reports={reports}
-              submissions={submissions}
-              redemptions={redemptions}
-              auditLogs={auditLogs}
-              allUsers={allUsers}
-              challenges={challenges}
-              supportTickets={supportTickets}
-              onVerifyCollege={handleVerifyCollege}
-              onReviewOrganiser={handleReviewOrganiser}
-              onResolveReport={handleResolveReport}
-              onReviewSubmission={handleReviewSubmission}
-              onFulfilRedemption={handleFulfilRedemption}
-              onCreateReward={handleAdminCreateReward}
-              onWarnOrSuspendUser={handleAdminWarnOrSuspendUser}
-              onFlagChallenge={handleAdminFlagChallenge}
-              onReplySupportTicket={handleAdminReplyTicket}
-            />
-          )}
-        </main>
-      </div>
-
-      {/* Shareable Achievement Story / WhatsApp Status Card Modal */}
-      {shareStoryPayload && (
-        <ShareAchievementModal
-          payload={shareStoryPayload}
-          onClose={() => setShareStoryPayload(null)}
-        />
-      )}
-
-      {/* Re-opened App Permissions Modal (from Settings or Menu) */}
-      {permissionsWizardOpen && hasCompletedAppPermissionsSetup(profile.uid) && (
-        <MobilePermissionsView
-          uid={profile.uid}
-          displayName={profile.displayName}
-          isModal
-          onComplete={() => setPermissionsWizardOpen(false)}
-        />
-      )}
-
-      {/* Mobile Bottom Navigation Bar */}
-      <nav
-        aria-label="Quick mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 pb-safe bg-white/95 dark:bg-[#0D1016]/95 backdrop-blur-md border-t border-zinc-200 dark:border-white/[0.08] flex items-center justify-around px-1"
-      >
-        {mobileTabs.map((item) => {
-          const Icon = item.icon;
-          const active = !mobileMoreOpen && activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setActiveTab(item.id);
-                setMobileMoreOpen(false);
-              }}
-              className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[48px] rounded-lg text-[11px] font-medium transition-colors ${
-                active
-                  ? 'text-blue-600 dark:text-blue-400 font-semibold'
-                  : 'text-zinc-500 dark:text-zinc-400'
-              }`}
-            >
-              <Icon className="w-5 h-5" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setMobileMoreOpen((v) => !v)}
-          aria-expanded={mobileMoreOpen}
-          className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[48px] rounded-lg text-[11px] font-medium transition-colors ${
-            mobileMoreOpen || isMoreTabActive
-              ? 'text-blue-600 dark:text-blue-400 font-semibold'
-              : 'text-zinc-500 dark:text-zinc-400'
-          }`}
-        >
-          <LayoutGrid className="w-5 h-5" />
-          <span>Menu</span>
-        </button>
-      </nav>
     </div>
   );
 }
+
+export function App() {
+  return (
+    <MotionConfig reducedMotion="user">
+      <ErrorBoundary>
+        <CelebrationProvider>
+          <InnerApp />
+        </CelebrationProvider>
+      </ErrorBoundary>
+    </MotionConfig>
+  );
+}
+
+export default App;

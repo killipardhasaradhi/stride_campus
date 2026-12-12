@@ -68,7 +68,7 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'username', 'displayName', 'privacyLevel', 'showOnLeaderboard', 'role', 'xp', 'level', 'coins', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'username', 'displayName', 'avatarId', 'photoDataUrl', 'avatarFrame', 'collegeId', 'collegeName', 'department', 'hostel', 'batch', 'year', 'goals', 'privacyLevel', 'showOnLeaderboard', 'role', 'xp', 'weeklyXp', 'monthlyXp', 'level', 'coins', 'streakBest', 'unlockedItems', 'badges', 'rankHistory', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'displayName', 'avatarId', 'photoDataUrl', 'avatarFrame', 'collegeId', 'collegeName', 'department', 'hostel', 'batch', 'year', 'goals', 'privacyLevel', 'showOnLeaderboard', 'role', 'xp', 'weeklyXp', 'monthlyXp', 'level', 'coins', 'streakBest', 'streakFreezes', 'focusMinutes', 'unlockedItems', 'badges', 'rankHistory', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.username is string && data.username.size() >= 2 && data.username.size() <= 32
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64
@@ -91,6 +91,8 @@ service cloud.firestore {
         && data.level is number && data.level >= 1 && data.level <= 1000
         && data.coins is number && data.coins >= 0 && data.coins <= 1000000
         && (!('streakBest' in data) || (data.streakBest is number && data.streakBest >= 0 && data.streakBest <= 10000))
+        && (!('streakFreezes' in data) || (data.streakFreezes is number && data.streakFreezes >= 0 && data.streakFreezes <= 20))
+        && (!('focusMinutes' in data) || (data.focusMinutes is number && data.focusMinutes >= 0 && data.focusMinutes <= 1000000))
         && (!('unlockedItems' in data) || (data.unlockedItems is list && data.unlockedItems.size() <= 50 && (data.unlockedItems.size() == 0 || data.unlockedItems[0] is string)))
         && (!('badges' in data) || (data.badges is list && data.badges.size() <= 50 && (data.badges.size() == 0 || data.badges[0] is string)))
         && (!('rankHistory' in data) || (data.rankHistory is list && data.rankHistory.size() <= 60 && (data.rankHistory.size() == 0 || data.rankHistory[0] is map)))
@@ -100,7 +102,7 @@ service cloud.firestore {
 
     function isValidUserPrivate(data) {
       return data.keys().hasAll(['uid', 'accountStatus', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'phone', 'accountStatus', 'warningMessage', 'accessibility', 'notificationPrefs', 'quietHours', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'accountStatus', 'warningMessage', 'accessibility', 'notificationPrefs', 'quietHours', 'aiConsentGranted', 'timetableSlots', 'updatedAt'])
         && isValidId(data.uid)
         && (!('email' in data) || (data.email is string && data.email.size() <= 200))
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
@@ -109,6 +111,8 @@ service cloud.firestore {
         && (!('accessibility' in data) || data.accessibility is map)
         && (!('notificationPrefs' in data) || data.notificationPrefs is map)
         && (!('quietHours' in data) || data.quietHours is map)
+        && (!('aiConsentGranted' in data) || data.aiConsentGranted is bool)
+        && (!('timetableSlots' in data) || (data.timetableSlots is list && data.timetableSlots.size() <= 40 && (data.timetableSlots.size() == 0 || data.timetableSlots[0] is map)))
         && data.updatedAt is timestamp;
     }
 
@@ -200,7 +204,7 @@ service cloud.firestore {
       return data.keys().hasAll(['ownerId', 'sourceType', 'sourceId', 'xpDelta', 'coinsDelta', 'reason', 'dateKey', 'createdAt'])
         && data.keys().hasOnly(['ownerId', 'sourceType', 'sourceId', 'xpDelta', 'coinsDelta', 'reason', 'dateKey', 'createdAt'])
         && data.ownerId == request.auth.uid
-        && data.sourceType in ['habit_checkin', 'task_complete', 'streak_bonus', 'challenge_complete', 'quest_complete', 'milestone']
+        && data.sourceType in ['habit_checkin', 'task_complete', 'streak_bonus', 'challenge_complete', 'quest_complete', 'milestone', 'focus_session']
         && data.sourceId is string && data.sourceId.size() >= 1 && data.sourceId.size() <= 160
         && data.xpDelta is number && data.xpDelta >= 0 && data.xpDelta <= 100
         && data.coinsDelta is number && data.coinsDelta >= 0 && data.coinsDelta <= 50
@@ -520,6 +524,8 @@ service cloud.firestore {
         && (!('monthlyXp' in incoming()) || incoming().monthlyXp == 0)
         && incoming().level == 1
         && incoming().coins == 0
+        && (!('streakFreezes' in incoming()) || incoming().streakFreezes <= 1)
+        && (!('focusMinutes' in incoming()) || incoming().focusMinutes == 0)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
@@ -535,11 +541,13 @@ service cloud.firestore {
             && (
               incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatarId', 'photoDataUrl', 'avatarFrame', 'collegeId', 'collegeName', 'department', 'hostel', 'batch', 'year', 'goals', 'privacyLevel', 'showOnLeaderboard', 'rankHistory', 'updatedAt']) ||
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['xp', 'weeklyXp', 'monthlyXp', 'level', 'coins', 'streakBest', 'unlockedItems', 'badges', 'rankHistory', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['xp', 'weeklyXp', 'monthlyXp', 'level', 'coins', 'streakBest', 'streakFreezes', 'focusMinutes', 'unlockedItems', 'badges', 'rankHistory', 'updatedAt'])
                 && incoming().xp >= existing().xp
                 && incoming().xp <= existing().xp + 150
                 && (!('weeklyXp' in incoming()) || (!('weeklyXp' in existing()) ? incoming().weeklyXp <= 150 : (incoming().weeklyXp >= existing().weeklyXp && incoming().weeklyXp <= existing().weeklyXp + 150)))
                 && (!('monthlyXp' in incoming()) || (!('monthlyXp' in existing()) ? incoming().monthlyXp <= 150 : (incoming().monthlyXp >= existing().monthlyXp && incoming().monthlyXp <= existing().monthlyXp + 150)))
+                && (!('focusMinutes' in incoming()) || (!('focusMinutes' in existing()) ? incoming().focusMinutes <= 180 : (incoming().focusMinutes >= existing().focusMinutes && incoming().focusMinutes <= existing().focusMinutes + 180)))
+                && (!('streakFreezes' in incoming()) || (!('streakFreezes' in existing()) ? (incoming().streakFreezes <= 1 || (incoming().coins < existing().coins && incoming().streakFreezes <= 3)) : (incoming().streakFreezes <= existing().streakFreezes || (incoming().coins < existing().coins && incoming().streakFreezes <= existing().streakFreezes + 3 && incoming().xp == existing().xp))))
                 && (
                   (incoming().coins >= existing().coins && incoming().coins <= existing().coins + 100) ||
                   (incoming().coins < existing().coins && incoming().coins >= 0 && incoming().xp == existing().xp && incoming().level == existing().level)
@@ -567,7 +575,7 @@ service cloud.firestore {
               isOwner(userId)
               && existing().accountStatus != 'suspended'
               && incoming().accountStatus in ['active', 'deactivated']
-              && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'accountStatus', 'accessibility', 'notificationPrefs', 'quietHours', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'accountStatus', 'accessibility', 'notificationPrefs', 'quietHours', 'aiConsentGranted', 'timetableSlots', 'updatedAt'])
             )
           );
         allow delete: if isOwner(userId) || isAdmin();

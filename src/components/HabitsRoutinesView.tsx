@@ -1,211 +1,171 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Archive,
-  ArrowDown,
-  ArrowUp,
-  Edit3,
-  ExternalLink,
+  Check,
+  ChevronLeft,
   Flame,
-  ListChecks,
   Pause,
+  Pencil,
   Play,
   Plus,
   Repeat,
-  Search,
-  Share2,
+  Shield,
   Sparkles,
+  Timer,
   Trash2,
 } from 'lucide-react';
+import { HABIT_TEMPLATES, MEASUREMENT_UNITS, STUDENT_CATEGORIES } from '../lib/catalog';
 import {
-  CheckInRecord,
-  HabitDifficulty,
-  HabitItem,
-  HabitMode,
-  HabitScheduleType,
-  PrivacyLevel,
-  RoutineItem,
-  TaskPriority,
-} from '../types/platform';
-import {
-  HABIT_TEMPLATES,
-  HabitTemplate,
-  MEASUREMENT_UNITS,
-  STUDENT_CATEGORIES,
-} from '../lib/catalog';
-import {
-  buildGoogleCalendarUrl,
+  calculateHabitStreaks,
+  isHabitScheduledOnDate,
   shiftDateKey,
   todayDateKey,
 } from '../engines/trackingEngine';
 import {
-  btnPrimary,
-  btnSecondary,
+  CheckInRecord,
+  CheckInStatus,
+  HabitDifficulty,
+  HabitItem,
+  HabitMode,
+  HabitScheduleType,
+  HabitStatus,
+} from '../types/platform';
+import {
   ConfirmModal,
   EmptyState,
-  inputClass,
   ModalShell,
-  SectionHeader,
   SegmentedTabs,
-  selectClass,
   Surface,
+  btnDanger,
+  btnFabPlus,
+  btnPrimary,
+  btnPrimaryPill,
+  btnSecondary,
+  inputClass,
+  selectClass,
 } from './ui/Primitives';
+import { AnimatedCheckRing } from './ui/RewardAnimations';
 
-export interface HabitFormPayload {
+export interface AiHabitRecommendation {
   title: string;
   category: string;
-  habitMode: HabitMode;
   scheduleType: HabitScheduleType;
-  selectedDays: number[];
-  weeklyTarget: number;
-  startDate: string;
-  endDate: string;
   targetValue: number;
   unit: string;
   minCompletion: number;
   difficulty: HabitDifficulty;
-  priority: TaskPriority;
-  reminderTime: string;
-  privacy: PrivacyLevel;
-  stackedAfterId: string;
+  rationale: string;
 }
 
 interface HabitsRoutinesViewProps {
   habits: HabitItem[];
-  routines: RoutineItem[];
   checkins: CheckInRecord[];
-  onCreateHabit: (payload: HabitFormPayload) => Promise<void>;
-  onUpdateHabit: (habit: HabitItem, payload: HabitFormPayload) => Promise<void>;
-  onUpdateHabitStatus: (habitId: string, status: 'active' | 'paused' | 'archived') => Promise<void>;
+  streakFreezes?: number;
+  aiConsentGranted?: boolean;
+  onCreateHabit: (payload: {
+    title: string;
+    category: string;
+    habitMode: HabitMode;
+    scheduleType: HabitScheduleType;
+    selectedDays?: number[];
+    weeklyTarget?: number;
+    targetValue: number;
+    unit: string;
+    minCompletion: number;
+    difficulty: HabitDifficulty;
+    reminderTime?: string;
+  }) => Promise<void>;
+  onUpdateHabit: (habit: HabitItem, updates: Partial<HabitItem>) => Promise<void>;
   onDeleteHabit: (habitId: string) => Promise<void>;
-  onCreateRoutine: (title: string, habitIds: string[], reminderTime: string) => Promise<void>;
-  onUpdateRoutine: (
-    routine: RoutineItem,
-    updates: { title: string; habitIds: string[]; reminderTime: string }
+  onLogHabit: (
+    habit: HabitItem,
+    value: number,
+    explicitStatus?: CheckInStatus
   ) => Promise<void>;
-  onDeleteRoutine: (routineId: string) => Promise<void>;
-  onUpdateRoutineOrder: (routine: RoutineItem, nextHabitIds: string[]) => Promise<void>;
-  onRunRoutine: (routine: RoutineItem) => Promise<void>;
-  onLogHabit: (habit: HabitItem, value: number, dateKey: string, isRest?: boolean) => Promise<void>;
-  onShareStreakCard?: (habit: HabitItem) => void;
+  onProtectHabitStreak?: (habit: HabitItem) => Promise<void>;
+  onStartFocus?: (habit: HabitItem) => void;
+  onToggleAiConsent?: (next: boolean) => Promise<void>;
+  onGenerateAiRecommendations?: () => Promise<AiHabitRecommendation[]>;
 }
 
-const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export const HabitsRoutinesView: React.FC<HabitsRoutinesViewProps> = ({
   habits,
-  routines,
   checkins,
+  streakFreezes = 0,
+  aiConsentGranted = false,
   onCreateHabit,
   onUpdateHabit,
-  onUpdateHabitStatus,
   onDeleteHabit,
-  onCreateRoutine,
-  onUpdateRoutine,
-  onDeleteRoutine,
-  onUpdateRoutineOrder,
-  onRunRoutine,
   onLogHabit,
-  onShareStreakCard,
+  onProtectHabitStreak,
+  onStartFocus,
+  onToggleAiConsent,
+  onGenerateAiRecommendations,
 }) => {
   const today = todayDateKey();
-  const [subTab, setSubTab] = useState<'habits' | 'routines' | 'calendar' | 'templates'>('habits');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused' | 'archived'>('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<HabitStatus>('active');
   const [showForm, setShowForm] = useState(false);
   const [editingHabit, setEditingHabit] = useState<HabitItem | null>(null);
+  const [selectedHabit, setSelectedHabit] = useState<HabitItem | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [customLogVal, setCustomLogVal] = useState<number>(0);
+  const [saving, setSaving] = useState(false);
+  const [aiIdeas, setAiIdeas] = useState<AiHabitRecommendation[]>([]);
+  const [loadingIdeas, setLoadingIdeas] = useState(false);
+  const [ideasError, setIdeasError] = useState('');
 
+  // Habit form state
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('study');
   const [habitMode, setHabitMode] = useState<HabitMode>('build');
   const [scheduleType, setScheduleType] = useState<HabitScheduleType>('daily');
-  const [selectedDays, setSelectedDays] = useState<number[]>([1, 3, 5]);
-  const [weeklyTarget, setWeeklyTarget] = useState(3);
-  const [startDate, setStartDate] = useState(today);
-  const [endDate, setEndDate] = useState('');
-  const [targetValue, setTargetValue] = useState(20);
-  const [unit, setUnit] = useState('minutes');
-  const [minCompletion, setMinCompletion] = useState(10);
+  const [selectedDays, setSelectedDays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [weeklyTarget, setWeeklyTarget] = useState(4);
+  const [targetValue, setTargetValue] = useState(1);
+  const [unit, setUnit] = useState('sessions');
+  const [minCompletion, setMinCompletion] = useState(1);
   const [difficulty, setDifficulty] = useState<HabitDifficulty>('medium');
-  const [priority, setPriority] = useState<TaskPriority>('medium');
-  const [reminderTime, setReminderTime] = useState('');
-  const [privacy, setPrivacy] = useState<PrivacyLevel>('private');
-  const [stackedAfterId, setStackedAfterId] = useState('');
+  const [reminderTime, setReminderTime] = useState('09:00');
 
-  const [editingRoutine, setEditingRoutine] = useState<RoutineItem | null>(null);
-  const [routineTitle, setRoutineTitle] = useState('');
-  const [routineHabitIds, setRoutineHabitIds] = useState<string[]>([]);
-  const [routineReminder, setRoutineReminder] = useState('07:30');
-
-  const [calRange, setCalRange] = useState<'14' | '30'>('14');
-  const [inspectCell, setInspectCell] = useState<{
-    habit: HabitItem;
-    dateKey: string;
-    record?: CheckInRecord;
-  } | null>(null);
-  const [recoverValue, setRecoverValue] = useState('');
-
-  const [deleteTarget, setDeleteTarget] = useState<
-    { kind: 'habit'; item: HabitItem } | { kind: 'routine'; item: RoutineItem } | null
-  >(null);
-
-  const calLength = calRange === '30' ? 30 : 14;
-  const calDays = Array.from({ length: calLength }, (_, idx) =>
-    shiftDateKey(today, idx - (calLength - 1))
-  );
-
-  const visibleHabits = habits.filter((h) => {
-    if (statusFilter !== 'all' && h.status !== statusFilter) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      if (!h.title.toLowerCase().includes(q) && !h.category.toLowerCase().includes(q)) return false;
-    }
-    return true;
-  });
-
-  const resetHabitForm = () => {
+  const openCreateModal = () => {
     setEditingHabit(null);
     setTitle('');
     setCategory('study');
     setHabitMode('build');
     setScheduleType('daily');
-    setSelectedDays([1, 3, 5]);
-    setWeeklyTarget(3);
-    setStartDate(today);
-    setEndDate('');
-    setTargetValue(20);
-    setUnit('minutes');
-    setMinCompletion(10);
+    setSelectedDays([1, 2, 3, 4, 5]);
+    setWeeklyTarget(4);
+    setTargetValue(1);
+    setUnit('sessions');
+    setMinCompletion(1);
     setDifficulty('medium');
-    setPriority('medium');
-    setReminderTime('');
-    setPrivacy('private');
-    setStackedAfterId('');
+    setReminderTime('09:00');
+    setShowForm(true);
   };
 
-  const startEditHabit = (h: HabitItem) => {
+  const openEditModal = (h: HabitItem) => {
     setEditingHabit(h);
     setTitle(h.title);
-    setCategory(h.category);
-    setHabitMode(h.habitMode);
-    setScheduleType(h.scheduleType);
-    setSelectedDays(h.selectedDays || [1, 3, 5]);
-    setWeeklyTarget(h.weeklyTarget || 3);
-    setStartDate(h.startDate || today);
-    setEndDate(h.endDate || '');
-    setTargetValue(h.targetValue);
-    setUnit(h.unit);
-    setMinCompletion(h.minCompletion);
-    setDifficulty(h.difficulty);
-    setPriority(h.priority || 'medium');
+    setCategory(h.category || 'study');
+    setHabitMode(h.habitMode || 'build');
+    setScheduleType(h.scheduleType || 'daily');
+    setSelectedDays(h.selectedDays || [1, 2, 3, 4, 5]);
+    setWeeklyTarget(h.weeklyTarget || 4);
+    setTargetValue(h.targetValue || 1);
+    setUnit(h.unit || 'minutes');
+    setMinCompletion(h.minCompletion || 0);
+    setDifficulty(h.difficulty || 'medium');
     setReminderTime(h.reminderTime || '');
-    setPrivacy(h.privacy);
-    setStackedAfterId(h.stackedAfterId || '');
+    setSelectedHabit(null);
     setShowForm(true);
-    setSubTab('habits');
   };
 
-  const applyTemplate = (tpl: HabitTemplate) => {
-    resetHabitForm();
+  const applyTemplate = (tplId: string) => {
+    const tpl = HABIT_TEMPLATES.find((t) => t.id === tplId);
+    if (!tpl) return;
     setTitle(tpl.title);
     setCategory(tpl.category);
     setHabitMode(tpl.habitMode);
@@ -214,997 +174,934 @@ export const HabitsRoutinesView: React.FC<HabitsRoutinesViewProps> = ({
     setUnit(tpl.unit);
     setMinCompletion(tpl.minCompletion);
     setDifficulty(tpl.difficulty);
-    setShowForm(true);
-    setSubTab('habits');
   };
 
-  const handleSubmitHabit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) return;
-    const payload: HabitFormPayload = {
-      title: title.trim(),
-      category,
-      habitMode,
-      scheduleType,
-      selectedDays,
-      weeklyTarget,
-      startDate,
-      endDate,
-      targetValue: Math.max(1, targetValue),
-      unit,
-      minCompletion: Math.min(targetValue, Math.max(0, minCompletion)),
-      difficulty,
-      priority,
-      reminderTime,
-      privacy,
-      stackedAfterId,
-    };
-    if (editingHabit) {
-      await onUpdateHabit(editingHabit, payload);
-    } else {
-      await onCreateHabit(payload);
+  const todayCheckInMap = useMemo(() => {
+    const map = new Map<string, CheckInRecord>();
+    checkins
+      .filter((c) => c.dateKey === today)
+      .forEach((c) => map.set(c.habitId, c));
+    return map;
+  }, [checkins, today]);
+
+  const checkInByHabitDate = useMemo(() => {
+    const map = new Map<string, CheckInRecord>();
+    checkins.forEach((c) => map.set(`${c.habitId}_${c.dateKey}`, c));
+    return map;
+  }, [checkins]);
+
+  const streakMap = useMemo(() => {
+    const map = new Map<string, { currentStreak: number; bestStreak: number }>();
+    for (const h of habits) {
+      map.set(
+        h.id,
+        calculateHabitStreaks(
+          h,
+          checkins.filter((c) => c.habitId === h.id),
+          today
+        )
+      );
     }
-    resetHabitForm();
-    setShowForm(false);
-  };
+    return map;
+  }, [habits, checkins, today]);
 
-  const handleSubmitRoutine = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!routineTitle.trim() || routineHabitIds.length === 0) return;
-    if (editingRoutine) {
-      await onUpdateRoutine(editingRoutine, {
-        title: routineTitle.trim(),
-        habitIds: routineHabitIds,
-        reminderTime: routineReminder,
+  const activeHabits = useMemo(() => habits.filter((h) => h.status === 'active'), [habits]);
+  const dueToday = useMemo(
+    () => activeHabits.filter((h) => isHabitScheduledOnDate(h, today)),
+    [activeHabits, today]
+  );
+  const completedTodayCount = useMemo(
+    () =>
+      dueToday.filter((h) => {
+        const rec = todayCheckInMap.get(h.id);
+        return rec && (rec.status === 'completed' || rec.status === 'partial');
+      }).length,
+    [dueToday, todayCheckInMap]
+  );
+  const bestActiveStreak = useMemo(() => {
+    let best = 0;
+    activeHabits.forEach((h) => {
+      const s = streakMap.get(h.id)?.currentStreak || 0;
+      if (s > best) best = s;
+    });
+    return best;
+  }, [activeHabits, streakMap]);
+
+  const visibleHabits = useMemo(
+    () => habits.filter((h) => h.status === statusFilter),
+    [habits, statusFilter]
+  );
+
+  // Mon-Sun week array
+  const weekDays = useMemo(() => {
+    const arr: { dateKey: string; label: string; short: string; doneCount: number; maxCount: number }[] = [];
+    const [ty, tm, td] = today.split('-').map(Number);
+    const todayDate = new Date(ty, tm - 1, td);
+    const dayOfWeek = todayDate.getDay();
+    const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+
+    for (let i = 0; i < 7; i++) {
+      const dk = shiftDateKey(today, mondayOffset + i);
+      const [y, m, d] = dk.split('-').map(Number);
+      const label = WEEKDAY_LABELS[new Date(y, m - 1, d).getDay()];
+      const doneCount = checkins.filter(
+        (c) => c.dateKey === dk && (c.status === 'completed' || c.status === 'partial')
+      ).length;
+      arr.push({
+        dateKey: dk,
+        label,
+        short: label.slice(0, 1),
+        doneCount,
+        maxCount: Math.max(1, activeHabits.length),
       });
-      setEditingRoutine(null);
-    } else {
-      await onCreateRoutine(routineTitle.trim(), routineHabitIds, routineReminder);
     }
-    setRoutineTitle('');
-    setRoutineHabitIds([]);
-    setRoutineReminder('07:30');
+    return arr;
+  }, [today, checkins, activeHabits.length]);
+
+  const activeSelectedHabit = useMemo(
+    () => (selectedHabit ? habits.find((h) => h.id === selectedHabit.id) || null : null),
+    [selectedHabit, habits]
+  );
+
+  const openDetails = (habit: HabitItem) => {
+    const rec = todayCheckInMap.get(habit.id);
+    setCustomLogVal(rec ? rec.value : habit.targetValue);
+    setSelectedHabit(habit);
   };
 
-  const moveRoutineStep = async (routine: RoutineItem, index: number, direction: -1 | 1) => {
-    const target = index + direction;
-    if (target < 0 || target >= routine.habitIds.length) return;
-    const next = [...routine.habitIds];
-    const [removed] = next.splice(index, 1);
-    next.splice(target, 0, removed);
-    await onUpdateRoutineOrder(routine, next);
+  const handleSaveHabit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = title.trim();
+    if (!cleanTitle) return;
+    const safeTarget = Math.max(1, Math.min(100000, Number(targetValue) || 1));
+    const safeMin = Math.max(0, Math.min(safeTarget, Number(minCompletion) || 0));
+    setSaving(true);
+    try {
+      const safeWeeklyTarget = Math.max(1, Math.min(7, Math.round(Number(weeklyTarget) || 4)));
+      const payload = {
+        title: cleanTitle.slice(0, 140),
+        category,
+        habitMode,
+        scheduleType,
+        selectedDays: scheduleType === 'selected_days' ? selectedDays : undefined,
+        weeklyTarget: scheduleType === 'flexible_weekly' ? safeWeeklyTarget : undefined,
+        targetValue: safeTarget,
+        unit: unit.trim().slice(0, 32) || 'sessions',
+        minCompletion: safeMin,
+        difficulty,
+        reminderTime: reminderTime || undefined,
+      };
+      if (editingHabit) {
+        await onUpdateHabit(editingHabit, payload);
+      } else {
+        await onCreateHabit(payload);
+      }
+      setShowForm(false);
+      setEditingHabit(null);
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const rangeCheckins = checkins.filter((c) => calDays.includes(c.dateKey));
-  const rangeCompleted = rangeCheckins.filter(
-    (c) => c.status === 'completed' || c.status === 'partial'
-  ).length;
-  const rangeMissed = rangeCheckins.filter((c) => c.status === 'missed').length;
-  const rangeRate =
-    rangeCompleted + rangeMissed > 0
-      ? Math.round((rangeCompleted / (rangeCompleted + rangeMissed)) * 100)
-      : 0;
+  const hasSecondaryStatuses =
+    habits.some((h) => h.status === 'paused' || h.status === 'archived');
 
   return (
-    <div className="space-y-5">
-      {/* Unified Toolbar */}
-      <Surface className="p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SegmentedTabs
-            ariaLabel="Habits and routines sections"
-            value={subTab}
-            onChange={setSubTab}
-            items={[
-              { id: 'habits', label: 'Habits', count: habits.length },
-              { id: 'routines', label: 'Routines', count: routines.length },
-              { id: 'calendar', label: 'Calendar' },
-              { id: 'templates', label: 'Templates' },
-            ]}
-          />
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+      className="space-y-5"
+    >
+      {/* Clean Header */}
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#111827] dark:text-[#F3F4F6]">
+            Habits
+          </h1>
+          <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] tabular-nums mt-0.5">
+            {completedTodayCount} of {dueToday.length} due today · {bestActiveStreak}d top streak
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className={btnFabPlus}
+        >
+          <Plus className="w-4 h-4 stroke-[2.5]" />
+          <span>New Habit</span>
+        </button>
+      </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setSubTab('habits');
-              if (showForm && !editingHabit) {
-                setShowForm(false);
-              } else {
-                resetHabitForm();
-                setShowForm(true);
-              }
-            }}
-            className={`${btnPrimary} shrink-0`}
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Habit</span>
-          </button>
+      {/* Main Responsive Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="lg:col-span-7 space-y-4">
+          {hasSecondaryStatuses && (
+            <SegmentedTabs<HabitStatus>
+              ariaLabel="Filter habits by status"
+              layoutId="habitsStatusIndicator"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              items={[
+                {
+                  id: 'active',
+                  label: 'Active',
+                  count: habits.filter((h) => h.status === 'active').length,
+                },
+                {
+                  id: 'paused',
+                  label: 'Paused',
+                  count: habits.filter((h) => h.status === 'paused').length,
+                },
+                {
+                  id: 'archived',
+                  label: 'Archived',
+                  count: habits.filter((h) => h.status === 'archived').length,
+                },
+              ]}
+            />
+          )}
+
+          {visibleHabits.length === 0 ? (
+            <Surface className="p-4">
+              <EmptyState
+                icon={Repeat}
+                title={
+                  statusFilter === 'active' ? 'No active habits yet' : `No ${statusFilter} habits`
+                }
+                description={
+                  statusFilter === 'active'
+                    ? 'Create a recurring habit like studying for 1 hour, reading, or hydration.'
+                    : 'Habits you pause or archive will appear here.'
+                }
+                action={
+                  statusFilter === 'active' ? (
+                    <button type="button" onClick={openCreateModal} className={btnPrimary}>
+                      <Plus className="w-4 h-4" />
+                      Create Habit
+                    </button>
+                  ) : undefined
+                }
+              />
+            </Surface>
+          ) : (
+            <Surface className="divide-y divide-[#E5E7EB] dark:divide-white/[0.07] overflow-hidden">
+              {visibleHabits.map((habit) => {
+                const rec = todayCheckInMap.get(habit.id);
+                const done = Boolean(rec && (rec.status === 'completed' || rec.status === 'partial'));
+                const isRest = rec?.status === 'rest';
+                const currentVal = rec ? Math.min(rec.value, habit.targetValue) : 0;
+                const streak = streakMap.get(habit.id)?.currentStreak || 0;
+
+                return (
+                  <div
+                    key={habit.id}
+                    className="px-4 sm:px-5 py-4 flex items-center justify-between gap-4 hover:bg-[#FAFBFD] dark:hover:bg-white/[0.02] transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openDetails(habit)}
+                      className="min-w-0 flex-1 text-left space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm sm:text-[15px] font-bold text-[#111827] dark:text-[#F3F4F6] truncate">
+                          {habit.title}
+                        </p>
+                      </div>
+
+                      {/* Unboxed metadata + Live 7-Day Dot Matrix */}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                        <div className="flex items-center gap-1" aria-label="This week consistency">
+                          {weekDays.map((wd) => {
+                            const dayRec = checkInByHabitDate.get(`${habit.id}_${wd.dateKey}`);
+                            const dayDone =
+                              dayRec?.status === 'completed' || dayRec?.status === 'partial';
+                            const dayRest = dayRec?.status === 'rest';
+                            return (
+                              <motion.span
+                                key={wd.dateKey}
+                                animate={dayDone ? { scale: [1, 1.24, 1] } : { scale: 1 }}
+                                transition={{ duration: 0.25 }}
+                                title={`${wd.label}: ${dayDone ? 'Done' : dayRest ? 'Rest' : 'Open'}`}
+                                className={`w-3.5 h-3.5 rounded-[4px] flex items-center justify-center text-[8px] font-bold transition-colors ${
+                                  dayDone
+                                    ? 'bg-[#059669] text-white'
+                                    : dayRest
+                                    ? 'bg-[#2563EB]/20 text-[#2563EB]'
+                                    : wd.dateKey === today
+                                    ? 'border border-[#2563EB]/60 bg-transparent'
+                                    : 'bg-[#E5E7EB]/80 dark:bg-white/[0.08]'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+
+                        <span className="text-xs text-[#6B7280] dark:text-[#9CA3AF] tabular-nums">
+                          {currentVal}/{habit.targetValue} {habit.unit}
+                          {streak > 0 ? ` · ${streak}d streak` : ''}
+                          {isRest ? ' · Rest day' : ''}
+                        </span>
+                      </div>
+                    </button>
+
+                    {habit.status === 'active' ? (
+                      <AnimatedCheckRing
+                        checked={done}
+                        accent="emerald"
+                        ariaLabel={done ? `${habit.title} checked in` : `Check in ${habit.title}`}
+                        onClick={() => void onLogHabit(habit, habit.targetValue)}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void onUpdateHabit(habit, { status: 'active' })}
+                        className={`${btnSecondary} min-h-[34px] text-xs px-3`}
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        Resume
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </Surface>
+          )}
         </div>
 
-        {subTab === 'habits' && (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-2.5 border-t border-zinc-200/70 dark:border-white/[0.07]">
-            <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search habits by name or category..."
-                aria-label="Filter habits"
-                className={`${inputClass} pl-9`}
-              />
+        {/* Right Column: Consistency Summary + Animated Weekly Bar Chart */}
+        <div className="lg:col-span-5 space-y-4">
+          <Surface className="p-5 grid grid-cols-2 divide-x divide-[#E5E7EB] dark:divide-white/[0.08]">
+            <div className="pr-4">
+              <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">Top Streak</p>
+              <motion.p
+                key={`best-streak-${bestActiveStreak}`}
+                initial={{ scale: 1.14 }}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                className="mt-1 text-2xl font-extrabold text-[#111827] dark:text-[#F3F4F6] tabular-nums inline-flex items-center gap-1.5"
+              >
+                <Flame className="w-5 h-5 text-amber-500" />
+                {bestActiveStreak}d
+              </motion.p>
             </div>
-            <select
-              value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter(e.target.value as 'all' | 'active' | 'paused' | 'archived')
-              }
-              aria-label="Filter habits by status"
-              className={`${selectClass} sm:w-44`}
-            >
-              <option value="all">All statuses</option>
-              <option value="active">Active</option>
-              <option value="paused">Paused</option>
-              <option value="archived">Archived</option>
-            </select>
-          </div>
+            <div className="pl-4">
+              <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">Checked In Today</p>
+              <motion.p
+                key={`today-done-${completedTodayCount}`}
+                initial={{ scale: 1.12 }}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                className="mt-1 text-2xl font-extrabold text-[#111827] dark:text-[#F3F4F6] tabular-nums"
+              >
+                {completedTodayCount} / {dueToday.length}
+              </motion.p>
+            </div>
+          </Surface>
+
+          <Surface className="p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[15px] font-bold text-[#111827] dark:text-[#F3F4F6]">
+                This Week
+              </h2>
+              <span className="text-xs text-[#6B7280] dark:text-[#9CA3AF] tabular-nums">
+                Mon – Sun check-ins
+              </span>
+            </div>
+            <div className="grid grid-cols-7 gap-2.5 items-end pt-2">
+              {weekDays.map((day, idx) => {
+                const ratio = Math.min(100, Math.round((day.doneCount / day.maxCount) * 100));
+                const isTodayCol = day.dateKey === today;
+                const targetHeight = day.doneCount > 0 ? Math.max(18, ratio) : 0;
+                return (
+                  <div
+                    key={day.dateKey}
+                    className="flex flex-col items-center gap-2"
+                  >
+                    <span className="text-[10px] font-mono text-[#6B7280] dark:text-[#9CA3AF] tabular-nums h-4">
+                      {day.doneCount > 0 ? day.doneCount : ''}
+                    </span>
+                    <div className="w-full max-w-[24px] h-24 rounded-md bg-[#F3F4F6] dark:bg-[#1B1F2A] flex items-end overflow-hidden">
+                      <motion.div
+                        initial={{ height: 0 }}
+                        animate={{ height: `${targetHeight}%` }}
+                        transition={{
+                          duration: 0.45,
+                          delay: idx * 0.04,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                        className={`w-full rounded-t-md ${
+                          isTodayCol ? 'bg-[#2563EB]' : 'bg-[#60A5FA] dark:bg-[#3B82F6]/80'
+                        }`}
+                        title={`${day.label}: ${day.doneCount} completed`}
+                      />
+                    </div>
+                    <span
+                      className={`text-[11px] ${
+                        isTodayCol
+                          ? 'font-bold text-[#2563EB] dark:text-[#60A5FA]'
+                          : 'font-medium text-[#6B7280] dark:text-[#9CA3AF]'
+                      }`}
+                    >
+                      {day.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </Surface>
+        </div>
+      </div>
+
+      {/* HABIT DETAILS MODAL */}
+      <AnimatePresence>
+        {activeSelectedHabit && (
+          <ModalShell
+            title="Habit Details"
+            onClose={() => setSelectedHabit(null)}
+            headerIcon={
+              <button
+                type="button"
+                onClick={() => setSelectedHabit(null)}
+                aria-label="Back"
+                className="w-8 h-8 -ml-1 rounded-lg flex items-center justify-center text-[#6B7280] hover:bg-[#F3F4F6] dark:hover:bg-[#1B1F2A]"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            }
+          >
+            {(() => {
+              const streaks = streakMap.get(activeSelectedHabit.id) || {
+                currentStreak: 0,
+                bestStreak: 0,
+              };
+              const habitCheckins = checkins.filter((c) => c.habitId === activeSelectedHabit.id);
+              const byDate = new Map<string, CheckInRecord>();
+              habitCheckins.forEach((c) => byDate.set(c.dateKey, c));
+
+              return (
+                <div className="space-y-5">
+                  <div>
+                    <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] capitalize">
+                      {activeSelectedHabit.category} ·{' '}
+                      {activeSelectedHabit.scheduleType.replace('_', ' ')}
+                    </p>
+                    <h2 className="text-xl font-extrabold text-[#111827] dark:text-[#F3F4F6] mt-0.5">
+                      {activeSelectedHabit.title}
+                    </h2>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-[#E5E7EB] dark:border-white/[0.08] p-3.5">
+                      <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">Current Streak</p>
+                      <p className="text-xl font-extrabold text-[#111827] dark:text-[#F3F4F6] tabular-nums mt-0.5">
+                        {streaks.currentStreak} days
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[#E5E7EB] dark:border-white/[0.08] p-3.5">
+                      <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">Daily Target</p>
+                      <p className="text-base font-extrabold text-[#111827] dark:text-[#F3F4F6] tabular-nums mt-1 truncate">
+                        {activeSelectedHabit.targetValue} {activeSelectedHabit.unit}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-bold text-[#111827] dark:text-[#F3F4F6]">This Week</p>
+                    <div className="grid grid-cols-7 gap-2 text-center">
+                      {weekDays.map((day, idx) => {
+                        const rec = byDate.get(day.dateKey);
+                        const completed = rec?.status === 'completed' || rec?.status === 'partial';
+                        const rest = rec?.status === 'rest';
+                        return (
+                          <motion.div
+                            key={day.dateKey}
+                            initial={{ scale: 0.85, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            transition={{ delay: idx * 0.03 }}
+                            className="flex flex-col items-center gap-1.5"
+                          >
+                            <span
+                              className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-colors ${
+                                completed
+                                  ? 'bg-[#059669] text-white'
+                                  : rest
+                                  ? 'bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-[#60A5FA]'
+                                  : 'bg-[#F3F4F6] dark:bg-[#1B1F2A] text-[#9CA3AF]'
+                              }`}
+                            >
+                              {completed ? <Check className="w-4 h-4 stroke-[2.8]" /> : rest ? 'R' : ''}
+                            </span>
+                            <span className="text-[10px] font-medium text-[#6B7280] dark:text-[#9CA3AF]">
+                              {day.label}
+                            </span>
+                          </motion.div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {activeSelectedHabit.status === 'active' && (
+                    <div className="space-y-3 pt-1">
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        onClick={async () => {
+                          await onLogHabit(activeSelectedHabit, activeSelectedHabit.targetValue);
+                          setSelectedHabit(null);
+                        }}
+                        className={`${btnPrimaryPill} w-full`}
+                      >
+                        <Check className="w-4 h-4" />
+                        Check In Today
+                      </motion.button>
+
+                      <div className="rounded-xl bg-[#F3F4F6] dark:bg-[#1B1F2A] p-3.5 space-y-2.5">
+                        <p className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                          Log Custom Amount ({activeSelectedHabit.unit})
+                        </p>
+                        <div className="flex gap-2">
+                          <input
+                            type="number"
+                            min={0}
+                            max={100000}
+                            value={customLogVal}
+                            onChange={(e) => {
+                              const n = Number(e.target.value);
+                              setCustomLogVal(Number.isFinite(n) ? Math.max(0, Math.min(100000, n)) : 0);
+                            }}
+                            className={`${inputClass} tabular-nums`}
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const clamped = Number.isFinite(customLogVal)
+                                ? Math.max(0, Math.min(100000, customLogVal))
+                                : 0;
+                              await onLogHabit(activeSelectedHabit, clamped);
+                              setSelectedHabit(null);
+                            }}
+                            className={btnSecondary}
+                          >
+                            Save
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onLogHabit(activeSelectedHabit, 0, 'rest');
+                              setSelectedHabit(null);
+                            }}
+                            className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline"
+                          >
+                            Mark today as rest day
+                          </button>
+
+                          <div className="flex items-center gap-2">
+                            {streakFreezes > 0 && onProtectHabitStreak && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await onProtectHabitStreak(activeSelectedHabit);
+                                  setSelectedHabit(null);
+                                }}
+                                className="text-xs font-semibold text-[#059669] dark:text-[#34D399] hover:underline inline-flex items-center gap-1"
+                              >
+                                <Shield className="w-3.5 h-3.5" />
+                                Use Shield ({streakFreezes})
+                              </button>
+                            )}
+                            {onStartFocus && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const h = activeSelectedHabit;
+                                  setSelectedHabit(null);
+                                  onStartFocus(h);
+                                }}
+                                className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6] hover:text-[#2563EB] inline-flex items-center gap-1"
+                              >
+                                <Timer className="w-3.5 h-3.5" />
+                                Focus
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E5E7EB] dark:border-white/[0.08]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const id = activeSelectedHabit.id;
+                        setSelectedHabit(null);
+                        setConfirmDeleteId(id);
+                      }}
+                      className={`${btnDanger} min-h-[36px] text-xs px-3`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete
+                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(activeSelectedHabit)}
+                        className={`${btnSecondary} min-h-[36px] text-xs px-3`}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                      {activeSelectedHabit.status === 'active' ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onUpdateHabit(activeSelectedHabit, { status: 'paused' });
+                            setSelectedHabit(null);
+                          }}
+                          className={`${btnSecondary} min-h-[36px] text-xs px-3`}
+                        >
+                          <Pause className="w-3.5 h-3.5" />
+                          Pause
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onUpdateHabit(activeSelectedHabit, { status: 'active' });
+                            setSelectedHabit(null);
+                          }}
+                          className={`${btnSecondary} min-h-[36px] text-xs px-3`}
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                          Resume
+                        </button>
+                      )}
+                      {activeSelectedHabit.status !== 'archived' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onUpdateHabit(activeSelectedHabit, { status: 'archived' });
+                            setSelectedHabit(null);
+                          }}
+                          className={`${btnSecondary} min-h-[36px] text-xs px-3`}
+                        >
+                          <Archive className="w-3.5 h-3.5" />
+                          Archive
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </ModalShell>
         )}
-      </Surface>
+      </AnimatePresence>
 
-      {/* Create / Edit Habit Form */}
-      {showForm && subTab === 'habits' && (
-        <Surface className="p-5">
-          <form onSubmit={handleSubmitHabit} className="space-y-4">
-            <SectionHeader
-              title={editingHabit ? 'Edit Habit' : 'Create Habit'}
-              description="Private by default unless shared with friends or public."
-            />
+      {/* CREATE / EDIT HABIT MODAL */}
+      <AnimatePresence>
+        {showForm && (
+          <ModalShell
+            title={editingHabit ? 'Edit Habit' : 'Create Habit'}
+            onClose={() => setShowForm(false)}
+            headerIcon={
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                aria-label="Back"
+                className="w-8 h-8 -ml-1 rounded-lg flex items-center justify-center text-[#6B7280] hover:bg-[#F3F4F6] dark:hover:bg-[#1B1F2A]"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            }
+          >
+            <form onSubmit={(e) => void handleSaveHabit(e)} className="space-y-4">
+              {!editingHabit && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="block text-xs font-semibold text-[#6B7280] dark:text-[#9CA3AF]">
+                      Quick Template (optional)
+                    </span>
+                    {onGenerateAiRecommendations && (
+                      <button
+                        type="button"
+                        disabled={loadingIdeas}
+                        onClick={async () => {
+                          setIdeasError('');
+                          if (!aiConsentGranted && onToggleAiConsent) {
+                            await onToggleAiConsent(true);
+                          }
+                          setLoadingIdeas(true);
+                          try {
+                            const ideas = await onGenerateAiRecommendations();
+                            setAiIdeas(ideas);
+                          } catch (err) {
+                            setIdeasError(
+                              err instanceof Error ? err.message : 'Unable to fetch habit ideas.'
+                            );
+                          } finally {
+                            setLoadingIdeas(false);
+                          }
+                        }}
+                        className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline inline-flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        {loadingIdeas ? 'Generating...' : 'AI Habit Ideas'}
+                      </button>
+                    )}
+                  </div>
+                  {ideasError && <p className="text-[11px] text-red-500">{ideasError}</p>}
+                  {aiIdeas.length > 0 && (
+                    <div className="space-y-1.5 rounded-xl bg-[#EFF6FF]/70 dark:bg-[#2563EB]/10 border border-[#2563EB]/20 p-2.5">
+                      {aiIdeas.map((idea, idx) => (
+                        <button
+                          key={`ai_idea_${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setTitle(idea.title);
+                            setCategory(idea.category);
+                            setScheduleType(idea.scheduleType);
+                            setTargetValue(idea.targetValue);
+                            setUnit(idea.unit);
+                            setMinCompletion(idea.minCompletion);
+                            setDifficulty(idea.difficulty);
+                            setAiIdeas([]);
+                          }}
+                          className="w-full text-left rounded-lg bg-white dark:bg-[#14171F] border border-[#E5E7EB] dark:border-white/[0.08] px-3 py-2 text-xs hover:border-[#2563EB] transition-colors"
+                        >
+                          <p className="font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                            {idea.title} · {idea.targetValue} {idea.unit}
+                          </p>
+                          <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] mt-0.5">
+                            {idea.rationale}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <select
+                    defaultValue=""
+                    onChange={(e) => applyTemplate(e.target.value)}
+                    className={`${selectClass} w-full`}
+                  >
+                    <option value="">Start from scratch...</option>
+                    {HABIT_TEMPLATES.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.title} ({tpl.targetValue} {tpl.unit})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="md:col-span-2">
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Habit Title
-                </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                  Habit Name <span className="text-red-500">*</span>
+                </span>
                 <input
                   type="text"
                   required
                   maxLength={140}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g., Solve DSA problems"
+                  placeholder="e.g., Study Algorithms for 45 mins"
                   className={inputClass}
                 />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                    Frequency
+                  </span>
+                  <select
+                    value={scheduleType}
+                    onChange={(e) => setScheduleType(e.target.value as HabitScheduleType)}
+                    className={`${selectClass} w-full`}
+                  >
+                    <option value="daily">Daily</option>
+                    <option value="selected_days">Specific days of week</option>
+                    <option value="flexible_weekly">Flexible weekly</option>
+                    <option value="weekly">Once per week</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                    Reminder Time
+                  </span>
+                  <input
+                    type="time"
+                    value={reminderTime}
+                    onChange={(e) => setReminderTime(e.target.value)}
+                    className={inputClass}
+                  />
+                </label>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Mode
-                </label>
-                <select
-                  value={habitMode}
-                  onChange={(e) => setHabitMode(e.target.value as HabitMode)}
-                  className={`${selectClass} w-full`}
-                >
-                  <option value="build">Build habit (reach target)</option>
-                  <option value="reduce">Reduce / avoid (stay under limit)</option>
-                </select>
-              </div>
+              {scheduleType === 'selected_days' && (
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                    Active Days
+                  </span>
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {WEEKDAY_LABELS.map((dayName, idx) => {
+                      const active = selectedDays.includes(idx);
+                      return (
+                        <button
+                          key={dayName}
+                          type="button"
+                          onClick={() =>
+                            setSelectedDays((prev) =>
+                              prev.includes(idx) ? prev.filter((d) => d !== idx) : [...prev, idx]
+                            )
+                          }
+                          className={`min-h-[38px] rounded-lg border text-xs font-semibold transition-colors ${
+                            active
+                              ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                              : 'border-[#E5E7EB] dark:border-white/[0.1] text-[#6B7280] dark:text-[#9CA3AF]'
+                          }`}
+                        >
+                          {dayName.slice(0, 2)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Category
+              {scheduleType === 'flexible_weekly' && (
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                    Days per week target (1–7)
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={7}
+                    value={weeklyTarget}
+                    onChange={(e) => setWeeklyTarget(Number(e.target.value))}
+                    className={`${inputClass} tabular-nums`}
+                  />
                 </label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className={`${selectClass} w-full capitalize`}
-                >
-                  {STUDENT_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              )}
 
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Schedule
+              <div className="grid grid-cols-3 gap-3">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">Target</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100000}
+                    required
+                    value={targetValue}
+                    onChange={(e) => setTargetValue(Number(e.target.value))}
+                    className={`${inputClass} tabular-nums`}
+                  />
                 </label>
-                <select
-                  value={scheduleType}
-                  onChange={(e) => setScheduleType(e.target.value as HabitScheduleType)}
-                  className={`${selectClass} w-full`}
-                >
-                  <option value="daily">Daily</option>
-                  <option value="selected_days">Selected days of week</option>
-                  <option value="flexible_weekly">Flexible weekly target</option>
-                  <option value="weekly">Once weekly</option>
-                </select>
-              </div>
 
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Privacy
-                </label>
-                <select
-                  value={privacy}
-                  onChange={(e) => setPrivacy(e.target.value as PrivacyLevel)}
-                  className={`${selectClass} w-full`}
-                >
-                  <option value="private">Private (only me)</option>
-                  <option value="friends">Friends only</option>
-                  <option value="public">Public</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Daily Target
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  value={targetValue}
-                  onChange={(e) => setTargetValue(Number(e.target.value))}
-                  className={`${inputClass} tabular-nums`}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Unit
-                </label>
-                <select
-                  value={unit}
-                  onChange={(e) => setUnit(e.target.value)}
-                  className={`${selectClass} w-full`}
-                >
-                  {MEASUREMENT_UNITS.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Minimum for Partial Credit
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={targetValue}
-                  value={minCompletion}
-                  onChange={(e) => setMinCompletion(Number(e.target.value))}
-                  className={`${inputClass} tabular-nums`}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Difficulty
-                </label>
-                <select
-                  value={difficulty}
-                  onChange={(e) => setDifficulty(e.target.value as HabitDifficulty)}
-                  className={`${selectClass} w-full`}
-                >
-                  <option value="easy">Easy (15 XP)</option>
-                  <option value="medium">Medium (25 XP)</option>
-                  <option value="hard">Hard (35 XP)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Priority Level
-                </label>
-                <select
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                  className={`${selectClass} w-full`}
-                >
-                  <option value="low">Low Priority</option>
-                  <option value="medium">Medium Priority</option>
-                  <option value="high">High Priority</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Reminder Time (optional)
-                </label>
-                <input
-                  type="time"
-                  value={reminderTime}
-                  onChange={(e) => setReminderTime(e.target.value)}
-                  className={`${inputClass} font-mono`}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Start Date
-                </label>
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className={inputClass}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  End Date (optional)
-                </label>
-                <input
-                  type="date"
-                  value={endDate}
-                  min={startDate || undefined}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className={inputClass}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Stack After Habit (optional)
-                </label>
-                <select
-                  value={stackedAfterId}
-                  onChange={(e) => setStackedAfterId(e.target.value)}
-                  className={`${selectClass} w-full`}
-                >
-                  <option value="">No cue attached</option>
-                  {habits
-                    .filter((h) => !editingHabit || h.id !== editingHabit.id)
-                    .map((h) => (
-                      <option key={h.id} value={h.id}>
-                        After: {h.title}
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">Unit</span>
+                  <select
+                    value={MEASUREMENT_UNITS.includes(unit) ? unit : 'sessions'}
+                    onChange={(e) => setUnit(e.target.value)}
+                    className={`${selectClass} w-full`}
+                  >
+                    {MEASUREMENT_UNITS.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
                       </option>
                     ))}
-                </select>
-              </div>
-            </div>
-
-            {scheduleType === 'selected_days' && (
-              <div className="flex flex-wrap gap-2">
-                {DAY_NAMES.map((day, idx) => {
-                  const active = selectedDays.includes(idx);
-                  return (
-                    <button
-                      key={day}
-                      type="button"
-                      onClick={() =>
-                        setSelectedDays((prev) =>
-                          prev.includes(idx) ? prev.filter((d) => d !== idx) : [...prev, idx]
-                        )
-                      }
-                      className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
-                        active
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'border-zinc-200 dark:border-white/[0.1] text-zinc-600 dark:text-zinc-300'
-                      }`}
-                    >
-                      {day}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {scheduleType === 'flexible_weekly' && (
-              <div className="max-w-xs">
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Times per week target
+                  </select>
                 </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={7}
-                  value={weeklyTarget}
-                  onChange={(e) => setWeeklyTarget(Number(e.target.value))}
-                  className={inputClass}
-                />
-              </div>
-            )}
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-zinc-200/70 dark:border-white/[0.07]">
-              <button
-                type="button"
-                onClick={() => {
-                  resetHabitForm();
-                  setShowForm(false);
-                }}
-                className={btnSecondary}
-              >
-                Cancel
-              </button>
-              <button type="submit" className={btnPrimary}>
-                {editingHabit ? 'Update Habit' : 'Save Habit'}
-              </button>
-            </div>
-          </form>
-        </Surface>
-      )}
-
-      {/* Sub-Tab: Habits List */}
-      {subTab === 'habits' && (
-        <Surface className="divide-y divide-zinc-200/70 dark:divide-white/[0.06] overflow-hidden">
-          {visibleHabits.length === 0 ? (
-            <EmptyState
-              icon={Repeat}
-              title={habits.length === 0 ? 'No habits yet' : 'No matching habits'}
-              description={
-                habits.length === 0
-                  ? 'Start with a verified student template or create a custom measurable habit.'
-                  : 'Try clearing your search or status filter.'
-              }
-              action={
-                <button
-                  type="button"
-                  onClick={() => setSubTab('templates')}
-                  className={btnPrimary}
-                >
-                  Browse Templates
-                </button>
-              }
-            />
-          ) : (
-            visibleHabits.map((habit) => {
-              const cueHabit = habit.stackedAfterId
-                ? habits.find((h) => h.id === habit.stackedAfterId)
-                : undefined;
-              const streak = habit.currentStreak || 0;
-              return (
-                <div
-                  key={habit.id}
-                  className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 hover:bg-zinc-50/70 dark:hover:bg-white/[0.02] transition-colors"
-                >
-                  <div className="space-y-1 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-semibold text-zinc-950 dark:text-white">
-                        {habit.title}
-                      </p>
-                      {habit.priority === 'high' && (
-                        <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                          High priority
-                        </span>
-                      )}
-                      {habit.status !== 'active' && (
-                        <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 capitalize">
-                          ({habit.status})
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums flex flex-wrap items-center gap-x-1.5">
-                      <span className="capitalize">{habit.category}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {habit.habitMode === 'reduce' ? 'Limit ≤ ' : 'Target '}
-                        {habit.targetValue} {habit.unit}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="capitalize">{habit.scheduleType.replace('_', ' ')}</span>
-                      {habit.reminderTime && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono">{habit.reminderTime}</span>
-                        </>
-                      )}
-                      <span aria-hidden="true">·</span>
-                      <span className="capitalize">{habit.privacy}</span>
-                      <span aria-hidden="true">·</span>
-                      <span
-                        className={`inline-flex items-center gap-1 font-mono font-medium ${
-                          streak >= 7
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : streak >= 3
-                            ? 'text-orange-600 dark:text-orange-400'
-                            : 'text-zinc-500 dark:text-zinc-400'
-                        }`}
-                      >
-                        <Flame className="w-3 h-3" />
-                        {streak}d current · {habit.bestStreak || 0}d best
-                      </span>
-                    </p>
-                    {cueHabit && (
-                      <p className="text-xs text-blue-600 dark:text-blue-400">
-                        Cue: After {cueHabit.title}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {streak >= 7 && onShareStreakCard && (
-                      <button
-                        type="button"
-                        onClick={() => onShareStreakCard(habit)}
-                        title="Share streak achievement card"
-                        className={`${btnSecondary} min-h-[34px] px-2.5 text-xs`}
-                      >
-                        <Share2 className="w-3 h-3 text-amber-500" />
-                        <span>Share Streak</span>
-                      </button>
-                    )}
-                    <a
-                      href={buildGoogleCalendarUrl(
-                        `[Habit] ${habit.title}`,
-                        habit.startDate || today,
-                        habit.reminderTime,
-                        `Daily goal: ${habit.targetValue} ${habit.unit}`
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Add reminder to Google Calendar"
-                      className={`${btnSecondary} min-h-[34px] px-2.5 text-xs`}
-                    >
-                      <ExternalLink className="w-3 h-3" />
-                      <span>GCal</span>
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => startEditHabit(habit)}
-                      aria-label={`Edit ${habit.title}`}
-                      title="Edit habit"
-                      className="w-9 h-9 rounded-lg flex items-center justify-center text-zinc-400 hover:text-blue-500 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-                    {habit.status === 'active' ? (
-                      <button
-                        type="button"
-                        onClick={() => onUpdateHabitStatus(habit.id, 'paused')}
-                        className={`${btnSecondary} min-h-[34px] px-3 text-xs shrink-0`}
-                      >
-                        <Pause className="w-3.5 h-3.5" />
-                        <span>Pause</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onUpdateHabitStatus(habit.id, 'active')}
-                        className={`${btnSecondary} min-h-[34px] px-3 text-xs shrink-0`}
-                      >
-                        <Play className="w-3.5 h-3.5" />
-                        <span>Resume</span>
-                      </button>
-                    )}
-                    {habit.status !== 'archived' && (
-                      <button
-                        type="button"
-                        onClick={() => onUpdateHabitStatus(habit.id, 'archived')}
-                        aria-label={`Archive ${habit.title}`}
-                        title="Archive habit"
-                        className="w-9 h-9 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
-                      >
-                        <Archive className="w-4 h-4" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget({ kind: 'habit', item: habit })}
-                      aria-label={`Delete ${habit.title}`}
-                      title="Delete habit"
-                      className="w-9 h-9 rounded-lg flex items-center justify-center text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </Surface>
-      )}
-
-      {/* Sub-Tab: Routines */}
-      {subTab === 'routines' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <Surface className="lg:col-span-5 p-5">
-            <form onSubmit={handleSubmitRoutine} className="space-y-4">
-              <SectionHeader
-                title={editingRoutine ? 'Edit Routine' : 'Create Routine'}
-                description="Group habits into an ordered sequence to check off together."
-                right={
-                  editingRoutine ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingRoutine(null);
-                        setRoutineTitle('');
-                        setRoutineHabitIds([]);
-                      }}
-                      className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
-                    >
-                      Cancel edit
-                    </button>
-                  ) : undefined
-                }
-              />
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Routine Name
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                    Minimum
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={targetValue}
+                    value={minCompletion}
+                    onChange={(e) => setMinCompletion(Number(e.target.value))}
+                    className={`${inputClass} tabular-nums`}
+                  />
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={routineTitle}
-                  onChange={(e) => setRoutineTitle(e.target.value)}
-                  placeholder="e.g., Morning Study Sequence"
-                  className={inputClass}
-                />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                  Reminder Time
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                    Category
+                  </span>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className={`${selectClass} w-full capitalize`}
+                  >
+                    {STUDENT_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                <input
-                  type="time"
-                  value={routineReminder}
-                  onChange={(e) => setRoutineReminder(e.target.value)}
-                  className={`${inputClass} font-mono`}
-                />
-              </div>
 
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-2">
-                  Select Active Habits in Order
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">Type</span>
+                  <select
+                    value={habitMode}
+                    onChange={(e) => setHabitMode(e.target.value as HabitMode)}
+                    className={`${selectClass} w-full`}
+                  >
+                    <option value="build">Build</option>
+                    <option value="reduce">Reduce</option>
+                  </select>
                 </label>
-                <div className="divide-y divide-zinc-200/70 dark:divide-white/[0.06] border border-zinc-200 dark:border-white/[0.08] rounded-lg max-h-52 overflow-y-auto bg-zinc-50/50 dark:bg-[#0D1016]">
-                  {habits
-                    .filter((h) => h.status === 'active')
-                    .map((h) => {
-                      const checked = routineHabitIds.includes(h.id);
-                      return (
-                        <label
-                          key={h.id}
-                          className="flex items-center gap-2.5 px-3 py-2.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer hover:bg-zinc-100/70 dark:hover:bg-white/[0.04]"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setRoutineHabitIds((prev) =>
-                                prev.includes(h.id) ? prev.filter((x) => x !== h.id) : [...prev, h.id]
-                              )
-                            }
-                            className="w-4 h-4 accent-blue-600"
-                          />
-                          <span>{h.title}</span>
-                        </label>
-                      );
-                    })}
-                </div>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                    Difficulty
+                  </span>
+                  <select
+                    value={difficulty}
+                    onChange={(e) => setDifficulty(e.target.value as HabitDifficulty)}
+                    className={`${selectClass} w-full`}
+                  >
+                    <option value="easy">Easy (+15 XP)</option>
+                    <option value="medium">Medium (+25 XP)</option>
+                    <option value="hard">Hard (+35 XP)</option>
+                  </select>
+                </label>
               </div>
 
-              <button
-                type="submit"
-                disabled={!routineTitle.trim() || routineHabitIds.length === 0}
-                className={`${btnPrimary} w-full`}
-              >
-                {editingRoutine ? 'Update Routine' : 'Save Routine'}
+              <button type="submit" disabled={saving} className={`${btnPrimary} w-full`}>
+                {saving ? 'Saving...' : editingHabit ? 'Save Changes' : 'Create Habit'}
               </button>
             </form>
-          </Surface>
+          </ModalShell>
+        )}
+      </AnimatePresence>
 
-          <div className="lg:col-span-7 space-y-4">
-            {routines.length === 0 ? (
-              <Surface>
-                <EmptyState
-                  icon={ListChecks}
-                  title="No routines built yet"
-                  description="Select active habits on the left to chain morning or evening workflows together."
-                />
-              </Surface>
-            ) : (
-              routines.map((routine) => (
-                <Surface key={routine.id} className="p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/70 dark:border-white/[0.07] pb-3">
-                    <div>
-                      <h4 className="text-sm font-semibold text-zinc-950 dark:text-white">
-                        {routine.title}
-                      </h4>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                        {routine.habitIds.length} steps · Reminder {routine.reminderTime || 'off'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingRoutine(routine);
-                          setRoutineTitle(routine.title);
-                          setRoutineHabitIds(routine.habitIds);
-                          setRoutineReminder(routine.reminderTime || '07:30');
-                        }}
-                        aria-label={`Edit ${routine.title}`}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-blue-500 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget({ kind: 'routine', item: routine })}
-                        aria-label={`Delete ${routine.title}`}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onRunRoutine(routine)}
-                        className={`${btnPrimary} min-h-[36px] px-3.5 text-xs`}
-                      >
-                        Complete Routine
-                      </button>
-                    </div>
-                  </div>
-                  <ol className="divide-y divide-zinc-200/70 dark:divide-white/[0.06]">
-                    {routine.habitIds.map((hid, idx) => {
-                      const h = habits.find((item) => item.id === hid);
-                      return (
-                        <li
-                          key={`${routine.id}-${hid}`}
-                          className="flex items-center justify-between text-xs py-2.5"
-                        >
-                          <span className="font-medium text-zinc-800 dark:text-zinc-200 tabular-nums">
-                            <span className="font-mono text-zinc-400 mr-2">0{idx + 1}.</span>
-                            {h ? h.title : 'Removed habit'}
-                          </span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => moveRoutineStep(routine, idx, -1)}
-                              aria-label="Move step up"
-                              className="w-7 h-7 rounded flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
-                            >
-                              <ArrowUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => moveRoutineStep(routine, idx, 1)}
-                              aria-label="Move step down"
-                              className="w-7 h-7 rounded flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
-                            >
-                              <ArrowDown className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ol>
-                </Surface>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Sub-Tab: Calendar Matrix */}
-      {subTab === 'calendar' && (
-        <Surface className="p-5 overflow-x-auto space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h3 className="text-[15px] font-semibold text-zinc-950 dark:text-white">
-                {calLength}-Day Consistency &amp; Recovery Calendar
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums">
-                C = Completed · P = Partial · R = Rest · M = Missed · Range rate: {rangeRate}% (
-                {rangeCompleted} done / {rangeMissed} missed)
-              </p>
-            </div>
-            <SegmentedTabs
-              ariaLabel="Calendar range"
-              value={calRange}
-              onChange={setCalRange}
-              items={[
-                { id: '14', label: '14 Days' },
-                { id: '30', label: '30 Days' },
-              ]}
-            />
-          </div>
-
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-zinc-200 dark:border-white/[0.08]">
-                <th className="text-left py-2.5 pr-4 font-medium text-zinc-600 dark:text-zinc-400 sticky left-0 bg-white dark:bg-[#11141B]">
-                  Habit
-                </th>
-                {calDays.map((dk) => (
-                  <th
-                    key={dk}
-                    className="text-center py-2.5 px-1 font-mono text-[10px] text-zinc-500 tabular-nums"
-                  >
-                    {dk.slice(5)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-200/70 dark:divide-white/[0.06]">
-              {habits.map((h) => (
-                <tr key={h.id}>
-                  <td className="py-3 pr-4 font-medium text-zinc-800 dark:text-zinc-200 whitespace-nowrap sticky left-0 bg-white dark:bg-[#11141B]">
-                    {h.title}
-                  </td>
-                  {calDays.map((dk) => {
-                    const rec = checkins.find((c) => c.habitId === h.id && c.dateKey === dk);
-                    const cellClass =
-                      rec?.status === 'completed'
-                        ? 'bg-emerald-600 text-white'
-                        : rec?.status === 'partial'
-                        ? 'bg-amber-500 text-white'
-                        : rec?.status === 'rest'
-                        ? 'bg-zinc-300 dark:bg-zinc-700 text-zinc-800 dark:text-zinc-200'
-                        : rec?.status === 'missed'
-                        ? 'bg-rose-600 text-white'
-                        : 'bg-zinc-100 dark:bg-[#171B24] text-zinc-400 hover:bg-zinc-200 dark:hover:bg-white/[0.08]';
-                    const label =
-                      rec?.status === 'completed'
-                        ? 'C'
-                        : rec?.status === 'partial'
-                        ? 'P'
-                        : rec?.status === 'rest'
-                        ? 'R'
-                        : rec?.status === 'missed'
-                        ? 'M'
-                        : '·';
-                    return (
-                      <td key={dk} className="py-2.5 px-0.5 text-center">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRecoverValue(String(rec?.value ?? h.targetValue));
-                            setInspectCell({ habit: h, dateKey: dk, record: rec });
-                          }}
-                          title={`${dk}: ${rec?.status || 'no log'} (click to inspect / recover)`}
-                          className={`inline-flex items-center justify-center w-6 h-6 rounded text-[10px] font-mono font-medium transition-opacity hover:opacity-85 ${cellClass}`}
-                        >
-                          {label}
-                        </button>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Surface>
-      )}
-
-      {/* Sub-Tab: Habit Templates */}
-      {subTab === 'templates' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {HABIT_TEMPLATES.map((tpl) => (
-            <Surface key={tpl.id} className="p-5 flex flex-col justify-between gap-4">
-              <div className="space-y-1.5">
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums capitalize">
-                  {tpl.category} · {tpl.targetValue} {tpl.unit} · {tpl.difficulty}
-                </p>
-                <h4 className="text-sm font-semibold text-zinc-950 dark:text-white">
-                  {tpl.title}
-                </h4>
-                <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                  {tpl.description}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => applyTemplate(tpl)}
-                className={btnSecondary}
-              >
-                <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                <span>Use Template</span>
-              </button>
-            </Surface>
-          ))}
-        </div>
-      )}
-
-      {/* Inspection & Recovery Modal */}
-      {inspectCell && (
-        <ModalShell
-          title={inspectCell.habit.title}
-          subtitle={inspectCell.dateKey}
-          onClose={() => setInspectCell(null)}
-          maxWidth="max-w-md"
-        >
-          <div className="space-y-4 text-xs">
-            <p className="text-zinc-600 dark:text-zinc-300">
-              Current record:{' '}
-              <strong className="capitalize text-zinc-950 dark:text-white">
-                {inspectCell.record
-                  ? `${inspectCell.record.status} (${inspectCell.record.value} ${inspectCell.habit.unit})`
-                  : 'Not logged'}
-              </strong>
-            </p>
-
-            <div className="p-3.5 rounded-lg bg-zinc-50 dark:bg-[#0D1016] border border-zinc-200 dark:border-white/[0.08] space-y-2.5">
-              <p className="font-semibold text-zinc-800 dark:text-zinc-200">
-                Recover Missed Day or Edit Entry
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="number"
-                  min={0}
-                  value={recoverValue}
-                  onChange={(e) => setRecoverValue(e.target.value)}
-                  className={`${inputClass} w-24 h-9`}
-                />
-                <span className="text-zinc-500">{inspectCell.habit.unit}</span>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await onLogHabit(
-                      inspectCell.habit,
-                      Math.max(0, Number(recoverValue || 0)),
-                      inspectCell.dateKey,
-                      false
-                    );
-                    setInspectCell(null);
-                  }}
-                  className={`${btnPrimary} min-h-[36px] px-3 text-xs ml-auto`}
-                >
-                  Save Log
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await onLogHabit(inspectCell.habit, 0, inspectCell.dateKey, true);
-                    setInspectCell(null);
-                  }}
-                  className={`${btnSecondary} min-h-[36px] px-3 text-xs`}
-                >
-                  Rest Day
-                </button>
-              </div>
-            </div>
-
-            {inspectCell.record?.editHistory && inspectCell.record.editHistory.length > 0 && (
-              <div className="space-y-1.5">
-                <p className="font-semibold text-zinc-700 dark:text-zinc-300">
-                  Check-In Edit Audit Trail
-                </p>
-                <div className="divide-y divide-zinc-200/70 dark:divide-white/[0.07] max-h-36 overflow-y-auto">
-                  {inspectCell.record.editHistory.map((ed, idx) => (
-                    <div key={idx} className="py-1.5 flex items-center justify-between gap-2">
-                      <span className="tabular-nums">
-                        {ed.prevValue} ({ed.prevStatus}) → {ed.newValue} ({ed.newStatus})
-                      </span>
-                      <span className="font-mono text-[10px] text-zinc-400">
-                        {ed.editedAt.slice(0, 16).replace('T', ' ')}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </ModalShell>
-      )}
-
-      {/* Delete Confirmation Modal */}
-      {deleteTarget && (
-        <ConfirmModal
-          title={deleteTarget.kind === 'habit' ? 'Delete habit' : 'Delete routine'}
-          message={`Delete "${deleteTarget.item.title}" permanently? Past logs cannot be undone.`}
-          confirmLabel={deleteTarget.kind === 'habit' ? 'Delete Habit' : 'Delete Routine'}
-          onCancel={() => setDeleteTarget(null)}
-          onConfirm={async () => {
-            const target = deleteTarget;
-            setDeleteTarget(null);
-            if (target.kind === 'habit') {
-              await onDeleteHabit(target.item.id);
-            } else {
-              await onDeleteRoutine(target.item.id);
-            }
-          }}
-        />
-      )}
-    </div>
+      <AnimatePresence>
+        {confirmDeleteId && (
+          <ConfirmModal
+            title="Delete Habit"
+            message="This habit will be removed. Your historical XP ledger remains intact."
+            confirmLabel="Delete Habit"
+            onConfirm={async () => {
+              const id = confirmDeleteId;
+              setConfirmDeleteId(null);
+              await onDeleteHabit(id);
+            }}
+            onCancel={() => setConfirmDeleteId(null)}
+          />
+        )}
+      </AnimatePresence>
+    </motion.div>
   );
 };

@@ -1,12 +1,10 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 import {
   ArrowUpRight,
-  CheckCircle2,
-  Circle,
   Flame,
   Smartphone,
-  Sparkles,
+  Timer,
   X,
 } from 'lucide-react';
 import { CheckInRecord, HabitItem, UserProfile, XpLedgerEntry } from '../types/platform';
@@ -20,15 +18,16 @@ import { BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { UserAvatar } from './UserAvatar';
 import { btnSecondary, subSurfaceClass, surfaceClass } from './ui/Primitives';
+import { AnimatedCheckRing } from './ui/RewardAnimations';
 
 interface HomeWidgetViewProps {
   profile: UserProfile;
   habits: HabitItem[];
   checkins: CheckInRecord[];
   xpLedger: XpLedgerEntry[];
-  lastXpGain?: { id: number; xp: number; coins: number; label: string } | null;
   onLogHabit: (habit: HabitItem, value: number, dateKey: string, isRest?: boolean) => Promise<void>;
   onOpenFullApp: () => void;
+  onOpenFocusTimer?: () => void;
 }
 
 export const HomeWidgetView: React.FC<HomeWidgetViewProps> = ({
@@ -36,15 +35,15 @@ export const HomeWidgetView: React.FC<HomeWidgetViewProps> = ({
   habits,
   checkins,
   xpLedger,
-  lastXpGain,
   onLogHabit,
   onOpenFullApp,
+  onOpenFocusTimer,
 }) => {
   const today = todayDateKey();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showPinTips, setShowPinTips] = useState(false);
 
-  const scheduledToday = habits.filter((h) => isHabitScheduledOnDate(h, today));
+  const scheduledToday = habits.filter((h) => h.status === 'active' && isHabitScheduledOnDate(h, today));
   const checkinMap = new Map<string, CheckInRecord>();
   for (const c of checkins) {
     if (c.dateKey === today) {
@@ -75,38 +74,32 @@ export const HomeWidgetView: React.FC<HomeWidgetViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#090B0E] text-zinc-900 dark:text-zinc-100 flex flex-col items-center justify-center p-4 sm:p-6">
+    <div className="min-h-screen bg-[#FAFBFD] dark:bg-[#0C0E12] text-[#111827] dark:text-[#F3F4F6] flex flex-col items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-md space-y-4">
-        <AnimatePresence>
-          {lastXpGain && (
-            <motion.div
-              key={lastXpGain.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.2 }}
-              className="mx-auto w-fit px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-mono font-medium flex items-center gap-1.5 tabular-nums"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              +{lastXpGain.xp} XP · +{lastXpGain.coins} Coins
-            </motion.div>
-          )}
-        </AnimatePresence>
-
         <div className={`${surfaceClass} p-5 space-y-5`}>
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <BrandLogo size="xs" />
               <div className="min-w-0">
-                <p className="font-display text-sm font-semibold text-zinc-950 dark:text-white truncate">
-                  Daily Habit Widget
+                <p className="font-display text-sm font-bold text-[#111827] dark:text-[#F3F4F6] truncate">
+                  Quick Daily Widget
                 </p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
+                <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] font-mono tabular-nums">
                   {today} · {doneCount}/{scheduledToday.length} done
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              {onOpenFocusTimer && (
+                <button
+                  type="button"
+                  onClick={onOpenFocusTimer}
+                  title="Open Focus Timer"
+                  className={`${btnSecondary} min-h-[36px] px-2.5 text-xs`}
+                >
+                  <Timer className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                </button>
+              )}
               <UserAvatar
                 displayName={profile.displayName}
                 avatarId={profile.avatarId}
@@ -118,7 +111,7 @@ export const HomeWidgetView: React.FC<HomeWidgetViewProps> = ({
                 type="button"
                 onClick={onOpenFullApp}
                 title="Open full StrideCampus app"
-                className={`${btnSecondary} min-h-[38px] px-3 text-xs`}
+                className={`${btnSecondary} min-h-[36px] px-3 text-xs`}
               >
                 <span>Full App</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
@@ -128,41 +121,43 @@ export const HomeWidgetView: React.FC<HomeWidgetViewProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div className={`${subSurfaceClass} p-3.5`}>
-              <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">
                 <Flame
                   className={`w-4 h-4 ${
                     topStreak >= 7
                       ? 'text-amber-500'
                       : topStreak > 0
                       ? 'text-orange-500'
-                      : 'text-zinc-400'
+                      : 'text-[#9CA3AF]'
                   }`}
                 />
                 Active Streak
               </div>
-              <p className="mt-1 text-xl font-semibold text-zinc-950 dark:text-white tabular-nums">
+              <p className="mt-1 text-xl font-bold text-[#111827] dark:text-[#F3F4F6] tabular-nums">
                 {topStreak}d
               </p>
             </div>
 
             <div className={`${subSurfaceClass} p-3.5 flex flex-col justify-between`}>
-              <div className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-300">
-                <span className="font-medium">Lv {levelStats.level}</span>
+              <div className="flex items-center justify-between text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                <span className="font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                  Lv {levelStats.level}
+                </span>
                 <span className="font-mono tabular-nums text-[11px]">
                   {dailyXp}/{DAILY_XP_CAP}
                 </span>
               </div>
               <div className="mt-2 space-y-1">
-                <div className="h-1.5 rounded-full bg-zinc-200 dark:bg-white/[0.08] overflow-hidden">
+                <div className="h-1.5 rounded-full bg-[#E5E7EB] dark:bg-white/[0.08] overflow-hidden">
                   <motion.div
                     initial={false}
                     animate={{ width: `${levelStats.percent}%` }}
                     transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-                    className="h-full bg-blue-600 dark:bg-blue-500 rounded-full"
+                    className="h-full bg-[#2563EB] rounded-full"
                   />
                 </div>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">
-                  {profile.xp} total XP
+                <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] tabular-nums">
+                  {profile.xp} XP · {profile.coins || 0}c
                 </p>
               </div>
             </div>
@@ -170,7 +165,7 @@ export const HomeWidgetView: React.FC<HomeWidgetViewProps> = ({
 
           <div className="space-y-2">
             {scheduledToday.length === 0 ? (
-              <div className="py-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
+              <div className="py-6 text-center text-xs text-[#6B7280] dark:text-[#9CA3AF]">
                 No habits scheduled today. Open full app to add one.
               </div>
             ) : (
@@ -179,35 +174,35 @@ export const HomeWidgetView: React.FC<HomeWidgetViewProps> = ({
                 const done = rec?.status === 'completed' || rec?.status === 'partial';
                 const streak = habit.currentStreak || 0;
                 return (
-                  <motion.button
+                  <div
                     key={habit.id}
-                    type="button"
-                    whileTap={{ scale: 0.99 }}
-                    disabled={busyId === habit.id}
-                    onClick={() => void handleToggleQuick(habit)}
-                    className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors ${
+                    className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
                       done
-                        ? 'border-emerald-500/30 bg-emerald-500/[0.07]'
-                        : 'border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1016] hover:bg-zinc-50 dark:hover:bg-white/[0.04]'
+                        ? 'border-[#059669]/30 bg-[#059669]/[0.07]'
+                        : 'border-[#E5E7EB] dark:border-white/[0.08] bg-white dark:bg-[#0F1218]'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      {done ? (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
-                      ) : (
-                        <Circle className="w-5 h-5 text-zinc-400 shrink-0" />
-                      )}
+                      <div className="-ml-1 shrink-0">
+                        <AnimatedCheckRing
+                          checked={done}
+                          size="sm"
+                          accent="emerald"
+                          ariaLabel={`Toggle ${habit.title}`}
+                          onClick={() => void handleToggleQuick(habit)}
+                        />
+                      </div>
                       <div className="min-w-0">
                         <p
-                          className={`text-sm font-medium truncate ${
+                          className={`text-sm font-semibold truncate ${
                             done
-                              ? 'text-emerald-700 dark:text-emerald-300 line-through'
-                              : 'text-zinc-950 dark:text-white'
+                              ? 'text-[#059669] dark:text-[#34D399] line-through'
+                              : 'text-[#111827] dark:text-[#F3F4F6]'
                           }`}
                         >
                           {habit.title}
                         </p>
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">
+                        <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] tabular-nums">
                           Target {habit.targetValue} {habit.unit}
                         </p>
                       </div>
@@ -219,41 +214,41 @@ export const HomeWidgetView: React.FC<HomeWidgetViewProps> = ({
                           ? 'text-amber-600 dark:text-amber-400'
                           : streak > 0
                           ? 'text-orange-600 dark:text-orange-400'
-                          : 'text-zinc-400 dark:text-zinc-500'
+                          : 'text-[#9CA3AF]'
                       }`}
                     >
                       <Flame className="w-3.5 h-3.5" />
                       {streak}d
                     </div>
-                  </motion.button>
+                  </div>
                 );
               })
             )}
           </div>
 
-          <div className="pt-3 border-t border-zinc-200/70 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
+          <div className="pt-3 border-t border-[#E5E7EB] dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setShowPinTips((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline min-h-[36px]"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline min-h-[36px]"
             >
               <Smartphone className="w-3.5 h-3.5" />
-              <span>How to pin this widget to iOS / Android</span>
+              <span>Pin widget to Home Screen</span>
             </button>
-            <PWAInstallButton compact showGuideEvenIfUnsupported label="Pin Widget App" />
+            <PWAInstallButton compact showGuideEvenIfUnsupported label="Install App" />
           </div>
 
           {showPinTips && (
-            <div className={`${subSurfaceClass} p-3.5 text-xs text-zinc-600 dark:text-zinc-300 space-y-1.5 relative`}>
+            <div className={`${subSurfaceClass} p-3.5 text-xs text-[#6B7280] dark:text-[#9CA3AF] space-y-1.5 relative`}>
               <button
                 type="button"
                 onClick={() => setShowPinTips(false)}
-                className="absolute top-2 right-2 p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-white"
+                className="absolute top-2 right-2 p-1 text-[#9CA3AF] hover:text-[#111827] dark:hover:text-white"
                 aria-label="Close pin instructions"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
-              <p className="font-semibold text-zinc-900 dark:text-white">
+              <p className="font-semibold text-[#111827] dark:text-[#F3F4F6]">
                 Add Widget Shortcut to Your Phone:
               </p>
               <p>
@@ -262,8 +257,7 @@ export const HomeWidgetView: React.FC<HomeWidgetViewProps> = ({
               </p>
               <p>
                 <strong>Android (Chrome):</strong> Install StrideCampus above, then long-press the
-                app icon and drag the <strong>Quick Habit Widget</strong> shortcut onto your Home
-                Screen.
+                app icon and tap <strong>Quick Widget</strong> or <strong>Focus Timer</strong>.
               </p>
             </div>
           )}

@@ -27,6 +27,8 @@
         "level": { "type": "number" },
         "coins": { "type": "number" },
         "streakBest": { "type": "number" },
+        "streakFreezes": { "type": "number" },
+        "focusMinutes": { "type": "number" },
         "unlockedItems": { "type": "array" },
         "badges": { "type": "array" },
         "rankHistory": { "type": "array" },
@@ -48,6 +50,8 @@
         "accessibility": { "type": "object" },
         "notificationPrefs": { "type": "object" },
         "quietHours": { "type": "object" },
+        "aiConsentGranted": { "type": "boolean" },
+        "timetableSlots": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "accountStatus", "updatedAt"]
@@ -143,7 +147,7 @@
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "sourceType": { "type": "string", "enum": ["habit_checkin", "task_complete", "streak_bonus", "challenge_complete", "quest_complete", "milestone"] },
+        "sourceType": { "type": "string", "enum": ["habit_checkin", "task_complete", "streak_bonus", "challenge_complete", "quest_complete", "milestone", "focus_session"] },
         "sourceId": { "type": "string", "minLength": 1, "maxLength": 160 },
         "xpDelta": { "type": "number" },
         "coinsDelta": { "type": "number" },

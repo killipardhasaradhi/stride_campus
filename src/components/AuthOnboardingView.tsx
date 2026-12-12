@@ -1,975 +1,778 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
-  Camera,
   Check,
-  Compass,
   Eye,
   EyeOff,
   Lock,
-  Shield,
-  Trash2,
-  Users,
+  Mail,
+  User as UserIcon,
 } from 'lucide-react';
-import { AVATAR_CATALOG } from '../lib/catalog';
-import { processAvatarImageFile } from '../lib/imageUtils';
+import splashCampusImg from '../assets/images/splash_campus_twilight_1796997248054.jpg';
 import { PrivacyLevel } from '../types/platform';
-import { readPendingChallengeLink } from '../hooks/usePWAInstall';
-import { BrandLockup, BrandLogo } from './BrandLogo';
-import { PWAInstallButton } from './PWAInstallButton';
-import { UserAvatar } from './UserAvatar';
-import {
-  btnPrimary,
-  btnSecondary,
-  inputClass,
-  SegmentedTabs,
-  subSurfaceClass,
-  surfaceClass,
-} from './ui/Primitives';
+import { BrandLogo, InitialAvatar, StrideRunnerIcon } from './BrandLogo';
+import { Surface, btnPrimary, btnSecondary, inputClass } from './ui/Primitives';
 
-const GOAL_SUGGESTIONS = [
-  'Study & Exams',
-  'Coding & DSA',
-  'Academic Reading',
-  'Fitness & Walk',
-  'Mindfulness',
-  'Sleep Discipline',
+interface AuthOnboardingViewProps {
+  mode: 'auth' | 'onboarding';
+  authError: string | null;
+  authNotice: string | null;
+  busy: boolean;
+  defaultDisplayName?: string;
+  defaultEmail?: string;
+  onGoogleSignIn: () => Promise<void>;
+  onEmailSignIn: (email: string, password: string) => Promise<void>;
+  onEmailSignUp: (email: string, password: string, displayName: string) => Promise<void>;
+  onResetPassword: (email: string) => Promise<void>;
+  onCompleteOnboarding: (payload: {
+    displayName: string;
+    username: string;
+    department: string;
+    year: string;
+    goals: string[];
+    privacyLevel: PrivacyLevel;
+  }) => Promise<void>;
+  onLogout?: () => Promise<void>;
+}
+
+const GOAL_OPTIONS = [
+  'Stay consistent with daily study',
+  'Build healthier daily habits',
+  'Finish assignments on time',
+  'Prepare for exams & coding practice',
+  'Improve focus and sleep routine',
 ];
 
-function GoogleMark() {
-  return (
-    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="#4285F4"
-        d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
-      />
-    </svg>
-  );
-}
-
-interface SignInViewProps {
-  onSignIn: () => Promise<void>;
-  onEmailSignIn: (email: string, password: string) => Promise<void>;
-  onEmailSignUp: (displayName: string, email: string, password: string) => Promise<void>;
-  onResetPassword: (email: string) => Promise<void>;
-  errorMessage?: string | null;
-  statusMessage?: string | null;
-}
-
-export function SignInView({
-  onSignIn,
+export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
+  mode,
+  authError,
+  authNotice,
+  busy,
+  defaultDisplayName = '',
+  defaultEmail = '',
+  onGoogleSignIn,
   onEmailSignIn,
   onEmailSignUp,
   onResetPassword,
-  errorMessage,
-  statusMessage,
-}: SignInViewProps) {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
-  const [displayName, setDisplayName] = useState('');
-  const [email, setEmail] = useState('');
+  onCompleteOnboarding,
+  onLogout,
+}) => {
+  const [authScreen, setAuthScreen] = useState<'splash' | 'signin' | 'signup' | 'forgot'>('splash');
+  const [splashImgError, setSplashImgError] = useState(false);
+  const [email, setEmail] = useState(defaultEmail);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [googleBusy, setGoogleBusy] = useState(false);
-  const [localMsg, setLocalMsg] = useState<string | null>(null);
-  const pendingChallenge = useMemo(() => readPendingChallengeLink(), []);
+  const [fullName, setFullName] = useState(defaultDisplayName);
+  const [acceptedTerms, setAcceptedTerms] = useState(true);
 
-  const handleGoogleSignIn = async () => {
-    if (googleBusy || submitting) return;
-    setLocalMsg(null);
-    setGoogleBusy(true);
-    try {
-      await onSignIn();
-    } finally {
-      setGoogleBusy(false);
-    }
+  // Onboarding state
+  const [obName, setObName] = useState(defaultDisplayName || '');
+  const [obUsername, setObUsername] = useState(
+    (defaultDisplayName || defaultEmail.split('@')[0] || 'student')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '')
+      .slice(0, 20) || 'student'
+  );
+  const [obDepartment, setObDepartment] = useState('');
+  const [obYear, setObYear] = useState('');
+  const [obGoals, setObGoals] = useState<string[]>([
+    'Stay consistent with daily study',
+    'Build healthier daily habits',
+  ]);
+  const [obPrivacy, setObPrivacy] = useState<PrivacyLevel>('private');
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const toggleGoal = (goal: string) => {
+    setObGoals((prev) =>
+      prev.includes(goal) ? prev.filter((g) => g !== goal) : [...prev, goal].slice(0, 5)
+    );
   };
 
-  const handleFormSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (submitting || googleBusy) return;
-    setLocalMsg(null);
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail || !password) {
-      setLocalMsg('Enter both your email address and password.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      if (mode === 'signup') {
-        await onEmailSignUp(displayName.trim() || 'Student', trimmedEmail, password);
-      } else {
-        await onEmailSignIn(trimmedEmail, password);
+  // --- ONBOARDING FLOW ---
+  if (mode === 'onboarding') {
+    const handleOnboardingSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setLocalError(null);
+      const cleanName = obName.trim();
+      const cleanUsername = obUsername.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+      if (cleanName.length < 1) {
+        setLocalError('Please enter your name.');
+        return;
       }
-    } finally {
-      setSubmitting(false);
-    }
-  };
+      if (cleanUsername.length < 2) {
+        setLocalError('Username must be at least 2 letters or numbers.');
+        return;
+      }
+      await onCompleteOnboarding({
+        displayName: cleanName.slice(0, 64),
+        username: cleanUsername.slice(0, 32),
+        department: obDepartment.trim().slice(0, 80),
+        year: obYear.trim().slice(0, 24),
+        goals: obGoals.length > 0 ? obGoals : ['Stay consistent with daily study'],
+        privacyLevel: obPrivacy,
+      });
+    };
 
-  const handleForgotPassword = async () => {
-    setLocalMsg(null);
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
-      setLocalMsg('Enter your email address first so we can send a reset link.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await onResetPassword(trimmedEmail);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#090B0E] text-zinc-900 dark:text-zinc-100 flex flex-col justify-between">
-      <main className="flex-1 flex items-center justify-center px-4 py-10 sm:py-14">
-        <div className="w-full max-w-[400px] space-y-6">
-          <div className="flex flex-col items-center text-center">
-            <BrandLogo size="lg" />
-            <h1 className="font-display mt-3.5 text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white">
-              StrideCampus
-            </h1>
-            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-              Student Habit &amp; Challenge Platform
-            </p>
+    return (
+      <div className="min-h-screen bg-[#FAFBFD] dark:bg-[#0C0E12] flex items-center justify-center p-4 sm:p-6">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+          className="w-full max-w-lg space-y-5"
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <BrandLogo size="sm" />
+              <span className="font-display font-bold text-[15px] text-[#111827] dark:text-[#F3F4F6]">
+                StrideCampus
+              </span>
+            </div>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={() => void onLogout()}
+                className="text-xs font-medium text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]"
+              >
+                Sign out
+              </button>
+            )}
           </div>
 
-          {pendingChallenge && (
-            <div className="rounded-xl border border-blue-500/25 bg-blue-500/[0.08] px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900 dark:text-blue-100">
-              <Compass className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-              <div className="space-y-0.5">
-                <p className="font-semibold">Challenge Room Invite Ready</p>
-                <p className="text-[11px] opacity-85">
-                  Sign in to drop directly into this challenge room.
+          <Surface className="p-6 sm:p-7">
+            <div className="flex items-center gap-3.5 pb-5 border-b border-[#E5E7EB] dark:border-white/[0.08]">
+              <InitialAvatar name={obName || 'S'} size="md" />
+              <div className="min-w-0">
+                <h1 className="text-lg font-bold text-[#111827] dark:text-[#F3F4F6]">
+                  Set up your student profile
+                </h1>
+                <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-0.5">
+                  Personalise your workspace in under a minute.
                 </p>
               </div>
             </div>
-          )}
 
-          <div className={`${surfaceClass} p-6 sm:p-7 space-y-5`}>
-            <div className="space-y-1">
-              <h2 className="font-display text-base font-semibold text-zinc-950 dark:text-white">
-                {mode === 'signin' ? 'Sign in to your workspace' : 'Create your account'}
-              </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                {mode === 'signin'
-                  ? 'Pick up your daily habits, assignments, and campus challenges.'
-                  : 'Track habits, coordinate study routines, and join campus challenges.'}
-              </p>
-            </div>
-
-            {(localMsg || errorMessage) && (
-              <div
-                role="alert"
-                className="px-3.5 py-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 leading-relaxed"
-              >
-                {localMsg || errorMessage}
-              </div>
-            )}
-
-            {statusMessage && (
-              <div
-                role="status"
-                className="px-3.5 py-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300 leading-relaxed"
-              >
-                {statusMessage}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              disabled={googleBusy || submitting}
-              className={`${btnSecondary} w-full min-h-[44px]`}
-            >
-              <GoogleMark />
-              <span>{googleBusy ? 'Connecting Google...' : 'Continue with Google'}</span>
-            </button>
-
-            <div className="flex items-center gap-3">
-              <div className="h-px flex-1 bg-zinc-200 dark:bg-white/[0.08]" />
-              <span className="text-[11px] text-zinc-400 dark:text-zinc-500">or</span>
-              <div className="h-px flex-1 bg-zinc-200 dark:bg-white/[0.08]" />
-            </div>
-
-            <form onSubmit={handleFormSubmit} className="space-y-3.5">
-              {mode === 'signup' && (
-                <div>
-                  <label
-                    htmlFor="auth-fullname"
-                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
-                  >
-                    Full name
-                  </label>
-                  <input
-                    id="auth-fullname"
-                    type="text"
-                    required
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="e.g., Aarav Sharma"
-                    className={`${inputClass} min-h-[42px]`}
-                  />
+            <form onSubmit={(e) => void handleOnboardingSubmit(e)} className="mt-5 space-y-5">
+              {(localError || authError) && (
+                <div className="rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
+                  {localError || authError}
                 </div>
               )}
 
-              <div>
-                <label
-                  htmlFor="auth-email"
-                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
-                >
-                  Email address
-                </label>
-                <input
-                  id="auth-email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@college.edu"
-                  className={`${inputClass} min-h-[42px]`}
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label
-                    htmlFor="auth-password"
-                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-                  >
-                    Password
-                  </label>
-                  {mode === 'signin' && (
-                    <button
-                      type="button"
-                      onClick={handleForgotPassword}
-                      disabled={submitting}
-                      className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
-                    >
-                      Forgot password?
-                    </button>
-                  )}
-                </div>
-                <div className="relative">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                    Full Name
+                  </span>
                   <input
-                    id="auth-password"
-                    type={showPassword ? 'text' : 'password'}
+                    type="text"
                     required
-                    minLength={6}
-                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
-                    className={`${inputClass} min-h-[42px] pr-10`}
+                    maxLength={64}
+                    value={obName}
+                    onChange={(e) => setObName(e.target.value)}
+                    placeholder="Alex Kumar"
+                    className={inputClass}
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                    Username
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={32}
+                    value={obUsername}
+                    onChange={(e) => setObUsername(e.target.value)}
+                    placeholder="alex_k"
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                    Department / Major (optional)
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={obDepartment}
+                    onChange={(e) => setObDepartment(e.target.value)}
+                    placeholder="Computer Science"
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                    Academic Year (optional)
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={obYear}
+                    onChange={(e) => setObYear(e.target.value)}
+                    placeholder="Year 2"
+                    className={inputClass}
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-2.5">
+                <span className="block text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                  Primary Focus Areas
+                </span>
+                <div className="space-y-2">
+                  {GOAL_OPTIONS.map((goal) => {
+                    const selected = obGoals.includes(goal);
+                    return (
+                      <motion.button
+                        key={goal}
+                        type="button"
+                        whileTap={{ scale: 0.99 }}
+                        onClick={() => toggleGoal(goal)}
+                        className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border text-left text-sm flex items-center justify-between gap-3 transition-colors ${
+                          selected
+                            ? 'border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/15 text-[#111827] dark:text-[#F3F4F6] font-semibold'
+                            : 'border-[#E5E7EB] dark:border-white/[0.08] bg-white dark:bg-[#0F1218] text-[#6B7280] dark:text-[#9CA3AF] hover:border-[#2563EB]/40'
+                        }`}
+                      >
+                        <span>{goal}</span>
+                        <span
+                          className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+                            selected
+                              ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                              : 'border-[#D1D5DB] dark:border-white/20'
+                          }`}
+                        >
+                          {selected && <Check className="w-3 h-3 stroke-[3]" />}
+                        </span>
+                      </motion.button>
+                    );
+                  })}
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={submitting || googleBusy}
-                className={`${btnPrimary} w-full min-h-[44px]`}
-              >
-                {submitting
-                  ? mode === 'signin'
-                    ? 'Signing in...'
-                    : 'Creating account...'
-                  : mode === 'signin'
-                  ? 'Sign in'
-                  : 'Create account'}
+              <div className="space-y-2">
+                <span className="block text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                  Profile Visibility
+                </span>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {(['private', 'public'] as PrivacyLevel[]).map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      onClick={() => setObPrivacy(level)}
+                      className={`min-h-[42px] px-3.5 rounded-lg border text-xs font-semibold capitalize transition-colors ${
+                        obPrivacy === level
+                          ? 'border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/15 text-[#2563EB] dark:text-[#60A5FA]'
+                          : 'border-[#E5E7EB] dark:border-white/[0.08] text-[#6B7280] dark:text-[#9CA3AF]'
+                      }`}
+                    >
+                      {level === 'private' ? 'Private (Recommended)' : 'Public Profile'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button type="submit" disabled={busy} className={`${btnPrimary} w-full`}>
+                <span>{busy ? 'Saving profile...' : 'Continue to StrideCampus'}</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
             </form>
-          </div>
+          </Surface>
+        </motion.div>
+      </div>
+    );
+  }
 
-          <p className="text-center text-xs text-zinc-600 dark:text-zinc-400">
-            {mode === 'signin' ? "Don't have an account? " : 'Already have an account? '}
+  // --- AUTH HANDLERS ---
+  const handleSignInSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    if (!email.trim() || !password) {
+      setLocalError('Please enter both your email and password.');
+      return;
+    }
+    await onEmailSignIn(email.trim(), password);
+  };
+
+  const handleSignUpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    if (!fullName.trim()) {
+      setLocalError('Please enter your full name.');
+      return;
+    }
+    if (!email.trim() || password.length < 6) {
+      setLocalError('Enter a valid email and a password of at least 6 characters.');
+      return;
+    }
+    if (!acceptedTerms) {
+      setLocalError('Please agree to the Terms of Service and Privacy Policy to continue.');
+      return;
+    }
+    await onEmailSignUp(email.trim(), password, fullName.trim());
+  };
+
+  const handleResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    if (!email.trim()) {
+      setLocalError('Enter the email address linked to your account.');
+      return;
+    }
+    await onResetPassword(email.trim());
+  };
+
+  // --- SPLASH / WELCOME SCREEN ---
+  if (authScreen === 'splash') {
+    return (
+      <div className="relative min-h-screen w-full overflow-hidden bg-[#090D16] text-white flex flex-col justify-between">
+        {/* Campus photograph with realistic architectural vignette */}
+        <div className="absolute inset-0 pointer-events-none select-none">
+          {!splashImgError && (
+            <motion.img
+              initial={{ scale: 1.05, opacity: 0.7 }}
+              animate={{ scale: 1, opacity: 0.82 }}
+              transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+              src={splashCampusImg}
+              alt="Illuminated university campus at twilight"
+              referrerPolicy="no-referrer"
+              onError={() => setSplashImgError(true)}
+              className="w-full h-full object-cover object-center"
+            />
+          )}
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(9,13,22,0.88) 0%, rgba(15,23,42,0.58) 42%, rgba(9,13,22,0.78) 72%, rgba(9,13,22,0.97) 100%)',
+            }}
+          />
+        </div>
+
+        {/* Minimal Top Header */}
+        <div className="relative z-10 w-full max-w-6xl mx-auto px-6 pt-6 sm:pt-8 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="w-9 h-9 rounded-lg bg-white/10 backdrop-blur-md border border-white/15 flex items-center justify-center p-1.5">
+              <StrideRunnerIcon variant="splash" className="w-full h-full" />
+            </span>
+            <span className="font-display font-bold text-base tracking-tight text-white">
+              StrideCampus
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setLocalError(null);
+              setAuthScreen('signin');
+            }}
+            className="text-xs font-semibold text-white/85 hover:text-white px-3.5 py-2 rounded-lg hover:bg-white/10 transition-colors"
+          >
+            Sign In
+          </button>
+        </div>
+
+        {/* Center / Bottom Editorial Content */}
+        <div className="relative z-10 w-full max-w-6xl mx-auto px-6 pb-10 sm:pb-14 pt-12 flex flex-col lg:flex-row lg:items-end justify-between gap-10">
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            className="max-w-xl space-y-4"
+          >
+            <p className="text-xs font-semibold text-[#93C5FD] tracking-wide">
+              Student Productivity · Habit Tracking
+            </p>
+            <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.08]">
+              Organise your semester, one day at a time.
+            </h1>
+            <p className="text-sm sm:text-base text-white/75 leading-relaxed max-w-md">
+              Track coursework deadlines, build daily study and wellness habits, and measure your real
+              consistency across every week.
+            </p>
+          </motion.div>
+
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+            className="w-full max-w-sm space-y-3"
+          >
             <button
               type="button"
               onClick={() => {
-                setLocalMsg(null);
-                setMode((m) => (m === 'signin' ? 'signup' : 'signin'));
+                setLocalError(null);
+                setAuthScreen('signup');
               }}
-              className="font-semibold text-blue-600 dark:text-blue-400 hover:underline underline-offset-4"
+              className="w-full min-h-[48px] rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] text-white text-sm font-semibold tracking-tight shadow-lg shadow-blue-950/40 transition-all flex items-center justify-center gap-2"
             >
-              {mode === 'signin' ? 'Sign up' : 'Sign in'}
+              <span>Get Started</span>
+              <ArrowRight className="w-4 h-4" />
             </button>
-          </p>
+
+            <button
+              type="button"
+              onClick={() => {
+                setLocalError(null);
+                setAuthScreen('signin');
+              }}
+              className="w-full min-h-[48px] rounded-xl bg-white/10 hover:bg-white/15 active:scale-[0.99] border border-white/20 text-white text-sm font-semibold backdrop-blur-md transition-all"
+            >
+              I already have an account
+            </button>
+          </motion.div>
         </div>
-      </main>
+      </div>
+    );
+  }
 
-      <footer className="py-4 px-6 flex flex-col sm:flex-row items-center justify-center gap-3 text-center text-xs text-zinc-500 dark:text-zinc-500">
-        <span>StrideCampus · Private habits by default · Offline sync</span>
-        <PWAInstallButton compact showGuideEvenIfUnsupported label="Install App" />
-      </footer>
-    </div>
-  );
-}
-
-interface OnboardingViewProps {
-  email?: string | null;
-  obDisplayName: string;
-  setObDisplayName: (val: string) => void;
-  obUsername: string;
-  setObUsername: (val: string) => void;
-  obCollegeName: string;
-  setObCollegeName: (val: string) => void;
-  obDepartment: string;
-  setObDepartment: (val: string) => void;
-  obYear: string;
-  setObYear: (val: string) => void;
-  obGoals: string;
-  setObGoals: (val: string) => void;
-  obAvatarId: string;
-  setObAvatarId: (val: string) => void;
-  obPhotoDataUrl: string;
-  setObPhotoDataUrl: (val: string) => void;
-  obPrivacy: PrivacyLevel;
-  setObPrivacy: (val: PrivacyLevel) => void;
-  obShowOnLeaderboard: boolean;
-  setObShowOnLeaderboard: (val: boolean) => void;
-  obAddStarter: boolean;
-  setObAddStarter: (val: boolean) => void;
-  obSubmitting: boolean;
-  onSubmit: (e: React.FormEvent) => void;
-  onSignOut: () => void;
-  errorMessage?: string | null;
-}
-
-export function OnboardingView({
-  email,
-  obDisplayName,
-  setObDisplayName,
-  obUsername,
-  setObUsername,
-  obCollegeName,
-  setObCollegeName,
-  obDepartment,
-  setObDepartment,
-  obYear,
-  setObYear,
-  obGoals,
-  setObGoals,
-  obAvatarId,
-  setObAvatarId,
-  obPhotoDataUrl,
-  setObPhotoDataUrl,
-  obPrivacy,
-  setObPrivacy,
-  obShowOnLeaderboard,
-  setObShowOnLeaderboard,
-  obAddStarter,
-  setObAddStarter,
-  obSubmitting,
-  onSubmit,
-  onSignOut,
-  errorMessage,
-}: OnboardingViewProps) {
-  const [step, setStep] = useState<'1' | '2' | '3'>('1');
-  const [stepWarning, setStepWarning] = useState<string | null>(null);
-  const [photoBusy, setPhotoBusy] = useState(false);
-  const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const pendingChallenge = useMemo(() => readPendingChallengeLink(), []);
-
-  const selectedAvatar =
-    AVATAR_CATALOG.find((a) => a.id === obAvatarId) || AVATAR_CATALOG[0];
-
-  const normalizedHandle = useMemo(() => {
-    const clean = obUsername
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_.]/g, '_')
-      .slice(0, 30);
-    return clean || 'student';
-  }, [obUsername]);
-
-  const parsedGoals = useMemo(
-    () =>
-      obGoals
-        .split(',')
-        .map((g) => g.trim())
-        .filter(Boolean),
-    [obGoals]
-  );
-
-  const toggleGoalTag = (goal: string) => {
-    const exists = parsedGoals.some((g) => g.toLowerCase() === goal.toLowerCase());
-    if (exists) {
-      const next = parsedGoals.filter((g) => g.toLowerCase() !== goal.toLowerCase());
-      setObGoals(next.join(', '));
-    } else {
-      const next = [...parsedGoals, goal].slice(0, 10);
-      setObGoals(next.join(', '));
-    }
-  };
-
-  const handleNextStep = () => {
-    if (step === '1') {
-      if (!obDisplayName.trim() || obUsername.trim().length < 2) {
-        setStepWarning('Enter a display name and a username of at least 2 characters.');
-        return;
-      }
-      setStepWarning(null);
-      setStep('2');
-      return;
-    }
-    if (step === '2') {
-      setStepWarning(null);
-      setStep('3');
-    }
-  };
-
-  const privacySummaryMap: Record<PrivacyLevel, { title: string; desc: string }> = {
-    private: {
-      title: 'Private',
-      desc: 'Only you can view your profile and progress.',
-    },
-    friends: {
-      title: 'Friends only',
-      desc: 'Accepted friends see your profile and shared habits.',
-    },
-    public: {
-      title: 'Public',
-      desc: 'Discoverable by classmates in student search.',
-    },
-  };
-
+  // --- SIGN IN / CREATE ACCOUNT / FORGOT PASSWORD ---
   return (
-    <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#090B0E] text-zinc-900 dark:text-zinc-100 flex flex-col">
-      <header className="w-full border-b border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1016]">
-        <div className="max-w-5xl mx-auto px-5 lg:px-8 h-14 flex items-center justify-between gap-6">
-          <BrandLockup size="sm" />
-
-          <span className="hidden sm:inline-block text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
-            Step {step} of 3
-          </span>
-
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white whitespace-nowrap shrink-0"
-          >
-            Switch account
-          </button>
-        </div>
-      </header>
-
-      <main className="flex-1 max-w-5xl w-full mx-auto px-5 lg:px-8 py-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <form onSubmit={onSubmit} className={`lg:col-span-7 ${surfaceClass} p-6 space-y-6`}>
-            <div className="space-y-4">
-              <div>
-                {pendingChallenge && (
-                  <div className="mb-3 rounded-lg border border-blue-500/25 bg-blue-500/[0.08] px-3.5 py-2.5 text-xs text-blue-900 dark:text-blue-100 flex items-center gap-2">
-                    <Compass className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                    <span>
-                      Your Challenge Room invite is saved — finish setup to enter right away.
-                    </span>
-                  </div>
-                )}
-                {email && (
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{email}</p>
-                )}
-                <h1 className="font-display mt-1 text-xl font-semibold tracking-tight text-zinc-950 dark:text-white">
-                  Set up your profile
-                </h1>
-                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                  Choose your handle, campus info, and default privacy preferences.
-                </p>
-              </div>
-
-              <SegmentedTabs
-                ariaLabel="Onboarding steps"
-                value={step}
-                onChange={(val) => {
-                  setStepWarning(null);
-                  setStep(val);
-                }}
-                items={[
-                  { id: '1', label: '1. Identity' },
-                  { id: '2', label: '2. Campus & Goals' },
-                  { id: '3', label: '3. Privacy' },
-                ]}
+    <div className="min-h-screen bg-[#FAFBFD] dark:bg-[#0C0E12] flex items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Desktop Left Campus Architectural Panel */}
+        <div className="hidden lg:flex lg:col-span-6 relative rounded-2xl overflow-hidden bg-[#0B0F19] text-white flex-col justify-between p-10 border border-[#E5E7EB] dark:border-white/[0.08]">
+          <div className="absolute inset-0 pointer-events-none select-none">
+            {!splashImgError && (
+              <img
+                src={splashCampusImg}
+                alt="University campus twilight view"
+                referrerPolicy="no-referrer"
+                onError={() => setSplashImgError(true)}
+                className="w-full h-full object-cover object-center opacity-70"
               />
+            )}
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(11,15,25,0.84) 0%, rgba(15,23,42,0.58) 48%, rgba(11,15,25,0.94) 100%)',
+              }}
+            />
+          </div>
+
+          <div className="relative z-10 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setAuthScreen('splash')}
+              className="inline-flex items-center gap-2 text-xs font-medium text-white/80 hover:text-white transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Welcome
+            </button>
+          </div>
+
+          <div className="relative z-10 space-y-5 my-auto py-8">
+            <span className="w-12 h-12 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 inline-flex items-center justify-center p-2">
+              <StrideRunnerIcon variant="splash" className="w-full h-full" />
+            </span>
+            <div className="space-y-2">
+              <h2 className="font-display text-3xl font-extrabold tracking-tight">StrideCampus</h2>
+              <p className="text-sm text-white/80 max-w-sm leading-relaxed">
+                Calm daily planning for students—tasks, recurring habits, personal challenges, and
+                real consistency tracking.
+              </p>
             </div>
+            <div className="pt-2 space-y-2 text-xs text-white/75">
+              <p>01 · Daily agenda built around today&apos;s deadlines</p>
+              <p>02 · Offline-resilient habit check-ins with streaks</p>
+              <p>03 · Private personal progress &amp; XP milestones</p>
+            </div>
+          </div>
 
-            {(stepWarning || errorMessage) && (
-              <div
-                role="alert"
-                className="px-3.5 py-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300"
-              >
-                {stepWarning || errorMessage}
-              </div>
-            )}
+          <p className="relative z-10 text-xs text-white/60">StrideCampus Student Workspace</p>
+        </div>
 
-            {step === '1' && (
-              <div className="space-y-5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label
-                      htmlFor="ob-display-name"
-                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
-                    >
-                      Display Name
-                    </label>
-                    <input
-                      id="ob-display-name"
-                      type="text"
-                      required
-                      value={obDisplayName}
-                      onChange={(e) => setObDisplayName(e.target.value)}
-                      placeholder="e.g., Aarav Sharma"
-                      className={inputClass}
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="ob-username"
-                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
-                    >
-                      Username
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400">
-                        @
-                      </span>
-                      <input
-                        id="ob-username"
-                        type="text"
-                        required
-                        value={obUsername}
-                        onChange={(e) => setObUsername(e.target.value)}
-                        placeholder="aarav_cse"
-                        className={`${inputClass} pl-7 font-mono`}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                      Profile Photo or Character Avatar
-                    </span>
-                    <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                      Editable anytime in Settings
-                    </span>
-                  </div>
-
-                  <div className={`${subSurfaceClass} p-3.5 flex flex-wrap items-center justify-between gap-3`}>
-                    <div className="flex items-center gap-3 min-w-0">
-                      <UserAvatar
-                        displayName={obDisplayName || 'Student'}
-                        avatarId={obAvatarId}
-                        photoDataUrl={obPhotoDataUrl}
-                        size="md"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-zinc-900 dark:text-white">
-                          {obPhotoDataUrl ? 'Custom profile photo ready' : 'Upload a profile photo'}
-                        </p>
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                          JPG, PNG, or WebP · automatically cropped and compressed
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <input
-                        ref={photoInputRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          setStepWarning(null);
-                          setPhotoBusy(true);
-                          try {
-                            const dataUrl = await processAvatarImageFile(file);
-                            setObPhotoDataUrl(dataUrl);
-                          } catch (err) {
-                            setStepWarning(
-                              err instanceof Error ? err.message : 'Unable to upload photo.'
-                            );
-                          } finally {
-                            setPhotoBusy(false);
-                            e.target.value = '';
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        disabled={photoBusy}
-                        onClick={() => photoInputRef.current?.click()}
-                        className={`${btnSecondary} min-h-[36px] px-3 text-xs`}
-                      >
-                        <Camera className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                        <span>
-                          {photoBusy ? 'Processing...' : obPhotoDataUrl ? 'Change Photo' : 'Upload Photo'}
-                        </span>
-                      </button>
-                      {obPhotoDataUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setObPhotoDataUrl('')}
-                          aria-label="Remove uploaded photo"
-                          className="w-9 h-9 rounded-lg border border-zinc-200 dark:border-white/[0.1] flex items-center justify-center text-zinc-500 hover:text-rose-500 transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {AVATAR_CATALOG.map((av) => {
-                      const active = !obPhotoDataUrl && obAvatarId === av.id;
-                      return (
-                        <button
-                          key={av.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => {
-                            setObAvatarId(av.id);
-                            setObPhotoDataUrl('');
-                          }}
-                          className={`p-3 rounded-lg border text-left transition-colors flex sm:flex-col items-center sm:items-start gap-3 sm:gap-2 ${
-                            active
-                              ? 'border-blue-600 bg-blue-500/[0.08]'
-                              : 'border-zinc-200 dark:border-white/[0.08] hover:border-zinc-300 dark:hover:border-white/[0.16]'
-                          }`}
-                        >
-                          <div className="w-11 h-11 rounded-lg overflow-hidden bg-zinc-200 dark:bg-[#171B24] shrink-0">
-                            <img
-                              src={av.imagePath}
-                              alt={av.label}
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-zinc-950 dark:text-white">
-                              {av.label}
-                            </p>
-                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                              {av.roleTitle}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {step === '2' && (
-              <div className="space-y-5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="sm:col-span-2">
-                    <label
-                      htmlFor="ob-college"
-                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
-                    >
-                      College or University (optional)
-                    </label>
-                    <input
-                      id="ob-college"
-                      type="text"
-                      value={obCollegeName}
-                      onChange={(e) => setObCollegeName(e.target.value)}
-                      placeholder="e.g., National Institute of Technology"
-                      className={inputClass}
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="ob-department"
-                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
-                    >
-                      Department / Major (optional)
-                    </label>
-                    <input
-                      id="ob-department"
-                      type="text"
-                      value={obDepartment}
-                      onChange={(e) => setObDepartment(e.target.value)}
-                      placeholder="B.Tech CSE"
-                      className={inputClass}
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="ob-year"
-                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
-                    >
-                      Academic Year (optional)
-                    </label>
-                    <input
-                      id="ob-year"
-                      type="text"
-                      value={obYear}
-                      onChange={(e) => setObYear(e.target.value)}
-                      placeholder="1st Year"
-                      className={inputClass}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2.5">
-                  <label
-                    htmlFor="ob-goals"
-                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-                  >
-                    Focus Areas
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {GOAL_SUGGESTIONS.map((goal) => {
-                      const active = parsedGoals.some(
-                        (g) => g.toLowerCase() === goal.toLowerCase()
-                      );
-                      return (
-                        <button
-                          key={goal}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => toggleGoalTag(goal)}
-                          className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
-                            active
-                              ? 'border-blue-600 bg-blue-600 text-white'
-                              : 'border-zinc-200 dark:border-white/[0.1] bg-zinc-100 dark:bg-[#171B24] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/[0.2]'
-                          }`}
-                        >
-                          {goal}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <input
-                    id="ob-goals"
-                    type="text"
-                    value={obGoals}
-                    onChange={(e) => setObGoals(e.target.value)}
-                    placeholder="Comma-separated goals (e.g., Reading, Coding, Fitness)"
-                    className={inputClass}
-                  />
-                </div>
-              </div>
-            )}
-
-            {step === '3' && (
-              <div className="space-y-5">
-                <div className="space-y-2">
-                  <span className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                    Profile Visibility
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {(['private', 'friends', 'public'] as PrivacyLevel[]).map((level) => {
-                      const active = obPrivacy === level;
-                      const Icon =
-                        level === 'private' ? Lock : level === 'friends' ? Users : Eye;
-                      return (
-                        <button
-                          key={level}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setObPrivacy(level)}
-                          className={`p-3.5 rounded-lg border text-left transition-colors space-y-1 ${
-                            active
-                              ? 'border-blue-600 bg-blue-500/[0.08]'
-                              : 'border-zinc-200 dark:border-white/[0.08] hover:border-zinc-300 dark:hover:border-white/[0.16]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <Icon className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                            <span className="text-xs font-semibold text-zinc-950 dark:text-white">
-                              {privacySummaryMap[level].title}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
-                            {privacySummaryMap[level].desc}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="divide-y divide-zinc-200 dark:divide-white/[0.08] border border-zinc-200 dark:border-white/[0.08] rounded-lg">
-                  <label className="p-4 flex items-start justify-between gap-4 cursor-pointer">
-                    <div className="space-y-0.5">
-                      <span className="block text-xs font-semibold text-zinc-950 dark:text-white">
-                        Show rank on leaderboards
-                      </span>
-                      <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
-                        Appear in friends, group, and campus standings. Private habits remain hidden.
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={obShowOnLeaderboard}
-                      onChange={(e) => setObShowOnLeaderboard(e.target.checked)}
-                      className="mt-1 w-4 h-4 accent-blue-600 shrink-0"
-                    />
-                  </label>
-
-                  <label className="p-4 flex items-start justify-between gap-4 cursor-pointer">
-                    <div className="space-y-0.5">
-                      <span className="block text-xs font-semibold text-zinc-950 dark:text-white">
-                        Start with sample habits, tasks &amp; morning routine
-                      </span>
-                      <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
-                        Preloads starter habits, tasks, a morning routine, and a 7-day reading sprint.
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={obAddStarter}
-                      onChange={(e) => setObAddStarter(e.target.checked)}
-                      className="mt-1 w-4 h-4 accent-blue-600 shrink-0"
-                    />
-                  </label>
-                </div>
-              </div>
-            )}
-
-            <div className="pt-4 border-t border-zinc-200 dark:border-white/[0.08] flex items-center justify-between gap-4">
-              {step !== '1' ? (
+        {/* Right Auth Card */}
+        <div className="lg:col-span-6 flex items-center justify-center">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={authScreen}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="w-full max-w-md rounded-2xl bg-white dark:bg-[#14171F] border border-[#E5E7EB] dark:border-white/[0.08] shadow-sm dark:shadow-none p-7 sm:p-8"
+            >
+              <div className="mb-3 lg:hidden">
                 <button
                   type="button"
                   onClick={() => {
-                    setStepWarning(null);
-                    setStep((prev) => (prev === '3' ? '2' : '1'));
+                    setLocalError(null);
+                    setAuthScreen('splash');
                   }}
-                  className={btnSecondary}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Back</span>
+                  Back
                 </button>
-              ) : (
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Habits are private by default
-                </span>
+              </div>
+
+              <div className="flex flex-col items-start mb-6">
+                <div className="mb-4">
+                  <BrandLogo size="md" />
+                </div>
+                {authScreen === 'signin' && (
+                  <>
+                    <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#111827] dark:text-[#F3F4F6]">
+                      Sign in to StrideCampus
+                    </h1>
+                    <p className="mt-1 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                      Enter your credentials to continue where you left off.
+                    </p>
+                  </>
+                )}
+                {authScreen === 'signup' && (
+                  <>
+                    <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#111827] dark:text-[#F3F4F6]">
+                      Create your account
+                    </h1>
+                    <p className="mt-1 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                      Start tracking your tasks and daily study habits.
+                    </p>
+                  </>
+                )}
+                {authScreen === 'forgot' && (
+                  <>
+                    <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#111827] dark:text-[#F3F4F6]">
+                      Reset your password
+                    </h1>
+                    <p className="mt-1 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                      We&apos;ll send a recovery link to your email address.
+                    </p>
+                  </>
+                )}
+              </div>
+
+              {(localError || authError) && (
+                <div className="mb-4 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
+                  {localError || authError}
+                </div>
+              )}
+              {authNotice && (
+                <div className="mb-4 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+                  {authNotice}
+                </div>
               )}
 
-              {step !== '3' ? (
-                <button type="button" onClick={handleNextStep} className={btnPrimary}>
-                  <span>Continue</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+              {authScreen === 'forgot' ? (
+                <form onSubmit={(e) => void handleResetSubmit(e)} className="space-y-4">
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-[#9CA3AF] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Email address"
+                      aria-label="Email address"
+                      className={`${inputClass} pl-10`}
+                    />
+                  </div>
+
+                  <button type="submit" disabled={busy} className={`${btnPrimary} w-full`}>
+                    {busy ? 'Sending Reset Link...' : 'Send Reset Link'}
+                  </button>
+
+                  <div className="pt-1 text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocalError(null);
+                        setAuthScreen('signin');
+                      }}
+                      className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline"
+                    >
+                      Back to Sign In
+                    </button>
+                  </div>
+                </form>
               ) : (
-                <button type="submit" disabled={obSubmitting} className={btnPrimary}>
-                  <Check className="w-4 h-4" />
-                  <span>{obSubmitting ? 'Finishing setup...' : 'Get Started'}</span>
-                </button>
-              )}
-            </div>
-          </form>
+                <div className="space-y-4">
+                  <form
+                    onSubmit={(e) =>
+                      void (authScreen === 'signin'
+                        ? handleSignInSubmit(e)
+                        : handleSignUpSubmit(e))
+                    }
+                    className="space-y-3.5"
+                  >
+                    {authScreen === 'signup' && (
+                      <div className="relative">
+                        <UserIcon className="w-4 h-4 text-[#9CA3AF] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          required
+                          maxLength={64}
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          placeholder="Full Name"
+                          aria-label="Full Name"
+                          className={`${inputClass} pl-10`}
+                        />
+                      </div>
+                    )}
 
-          <aside className={`lg:col-span-5 ${surfaceClass} p-6 space-y-5 lg:sticky lg:top-8`}>
-            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-white/[0.08] pb-3.5">
-              <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Profile Preview
-              </span>
-              <span className="font-mono text-xs text-blue-600 dark:text-blue-400 tabular-nums font-medium">
-                Level 1 · 0 XP
-              </span>
-            </div>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-[#9CA3AF] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="Email address"
+                        aria-label="Email address"
+                        className={`${inputClass} pl-10`}
+                      />
+                    </div>
 
-            <div className="flex items-center gap-3.5">
-              <UserAvatar
-                displayName={obDisplayName.trim() || selectedAvatar.label}
-                avatarId={obAvatarId}
-                photoDataUrl={obPhotoDataUrl}
-                size="lg"
-              />
-              <div className="min-w-0">
-                <p className="font-display text-base font-semibold text-zinc-950 dark:text-white truncate">
-                  {obDisplayName.trim() || 'Your Display Name'}
-                </p>
-                <p className="text-xs font-mono text-zinc-500 dark:text-zinc-400 truncate">
-                  @{normalizedHandle}
-                </p>
-                <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-0.5 truncate">
-                  {[obDepartment.trim(), obYear.trim(), obCollegeName.trim()]
-                    .filter(Boolean)
-                    .join(' · ') || 'Independent Student'}
-                </p>
-              </div>
-            </div>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-[#9CA3AF] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Password"
+                        aria-label="Password"
+                        className={`${inputClass} pl-10 pr-11`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 rounded-md flex items-center justify-center text-[#9CA3AF] hover:text-[#111827] dark:hover:text-[#F3F4F6]"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
 
-            {parsedGoals.length > 0 && (
-              <div className="pt-3.5 border-t border-zinc-200 dark:border-white/[0.08] space-y-1">
-                <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Focus Goals</p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                  {parsedGoals.join(' · ')}
-                </p>
-              </div>
-            )}
+                    {authScreen === 'signup' && (
+                      <label className="flex items-start gap-2.5 text-xs text-[#6B7280] dark:text-[#9CA3AF] cursor-pointer pt-1">
+                        <input
+                          type="checkbox"
+                          checked={acceptedTerms}
+                          onChange={(e) => setAcceptedTerms(e.target.checked)}
+                          className="mt-0.5 rounded border-[#D1D5DB] accent-[#2563EB]"
+                        />
+                        <span>
+                          I agree to the{' '}
+                          <span className="text-[#2563EB] dark:text-[#60A5FA] font-medium">
+                            Terms of Service
+                          </span>{' '}
+                          and{' '}
+                          <span className="text-[#2563EB] dark:text-[#60A5FA] font-medium">
+                            Privacy Policy
+                          </span>
+                          .
+                        </span>
+                      </label>
+                    )}
 
-            <div className="pt-3.5 border-t border-zinc-200 dark:border-white/[0.08] space-y-2.5 text-xs">
-              <p className="font-medium text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
-                <Shield className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                <span>Privacy Summary</span>
-              </p>
+                    <button type="submit" disabled={busy} className={`${btnPrimary} w-full`}>
+                      {busy
+                        ? authScreen === 'signin'
+                          ? 'Signing in...'
+                          : 'Creating account...'
+                        : authScreen === 'signin'
+                        ? 'Sign In'
+                        : 'Create Account'}
+                    </button>
+                  </form>
 
-              <dl className="space-y-1.5 text-zinc-600 dark:text-zinc-400">
-                <div className="flex items-center justify-between gap-2">
-                  <dt>Personal Habits</dt>
-                  <dd className="font-medium text-zinc-900 dark:text-zinc-200">Private</dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt>Profile Visibility</dt>
-                  <dd className="font-medium text-zinc-900 dark:text-zinc-200">
-                    {privacySummaryMap[obPrivacy].title}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt>Leaderboard</dt>
-                  <dd className="font-medium text-zinc-900 dark:text-zinc-200 flex items-center gap-1">
-                    {obShowOnLeaderboard ? (
+                  {authScreen === 'signin' && (
+                    <>
+                      <div className="text-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLocalError(null);
+                            setAuthScreen('forgot');
+                          }}
+                          className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline"
+                        >
+                          Forgot Password?
+                        </button>
+                      </div>
+
+                      <div className="relative flex items-center py-0.5">
+                        <div className="flex-1 border-t border-[#E5E7EB] dark:border-white/[0.08]" />
+                        <span className="px-3 text-[11px] text-[#9CA3AF]">or continue with</span>
+                        <div className="flex-1 border-t border-[#E5E7EB] dark:border-white/[0.08]" />
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void onGoogleSignIn()}
+                        className={`${btnSecondary} w-full`}
+                      >
+                        <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            fill="#4285F4"
+                            d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 01-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z"
+                          />
+                          <path
+                            fill="#34A853"
+                            d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.88-3c-1.07.72-2.45 1.15-4.05 1.15-3.12 0-5.76-2.11-6.7-4.95H1.29v3.1A12 12 0 0012 24z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M5.3 14.29A7.2 7.2 0 014.92 12c0-.79.14-1.57.38-2.29V6.61H1.29A12 12 0 000 12c0 1.94.46 3.77 1.29 5.39l4.01-3.1z"
+                          />
+                          <path
+                            fill="#EA4335"
+                            d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 001.29 6.61l4.01 3.1c.94-2.84 3.58-4.96 6.7-4.96z"
+                          />
+                        </svg>
+                        <span>Continue with Google</span>
+                      </button>
+                    </>
+                  )}
+
+                  <p className="pt-1 text-center text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                    {authScreen === 'signin' ? (
                       <>
-                        <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                        <span>Visible</span>
+                        Don&apos;t have an account?{' '}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLocalError(null);
+                            setAuthScreen('signup');
+                          }}
+                          className="font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline"
+                        >
+                          Sign Up
+                        </button>
                       </>
                     ) : (
                       <>
-                        <EyeOff className="w-3.5 h-3.5 text-zinc-400" />
-                        <span>Hidden</span>
+                        Already have an account?{' '}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLocalError(null);
+                            setAuthScreen('signin');
+                          }}
+                          className="font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline"
+                        >
+                          Sign In
+                        </button>
                       </>
                     )}
-                  </dd>
+                  </p>
                 </div>
-              </dl>
-            </div>
-          </aside>
+              )}
+            </motion.div>
+          </AnimatePresence>
         </div>
-      </main>
+      </div>
     </div>
   );
-}
+};

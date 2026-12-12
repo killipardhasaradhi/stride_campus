@@ -58,11 +58,29 @@ export interface UserProfile {
   level: number;
   coins: number;
   streakBest?: number;
+  streakFreezes?: number;
+  focusMinutes?: number;
   unlockedItems?: string[];
   badges?: string[];
   rankHistory?: RankSnapshot[];
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface TimetableSlot {
+  id: string;
+  title: string;
+  dayOfWeek: number; // 0 = Sun ... 6 = Sat
+  startTime: string; // HH:MM
+  endTime: string; // HH:MM
+  location?: string;
+}
+
+export interface CoachInsight {
+  summary: string;
+  wins: string[];
+  focusTip: string;
+  adjustments: { title: string; detail: string }[];
 }
 
 export interface AccessibilityPrefs {
@@ -96,6 +114,8 @@ export interface UserPrivateInfo {
   accessibility?: AccessibilityPrefs;
   notificationPrefs?: NotificationPrefs;
   quietHours?: QuietHoursPrefs;
+  aiConsentGranted?: boolean;
+  timetableSlots?: TimetableSlot[];
   updatedAt?: unknown;
 }
 
@@ -195,7 +215,8 @@ export interface XpLedgerEntry {
     | 'streak_bonus'
     | 'challenge_complete'
     | 'quest_complete'
-    | 'milestone';
+    | 'milestone'
+    | 'focus_session';
   sourceId: string;
   xpDelta: number;
   coinsDelta: number;

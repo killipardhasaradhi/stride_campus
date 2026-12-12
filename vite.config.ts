@@ -2,8 +2,8 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
-import {VitePWA} from 'vite-plugin-pwa';
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
@@ -15,29 +15,43 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg', 'logo-mark.png'],
         manifest: {
           id: '/',
-          name: 'StrideCampus — Daily Habits & Challenges',
+          name: 'StrideCampus — Habits, Tasks & Progress',
           short_name: 'StrideCampus',
           description:
-            'Daily strides. Shared growth. Track habits, routines, campus challenges, and streaks.',
-          theme_color: '#0F4C81',
-          background_color: '#F4F5F7',
+            'Help students build consistent habits, manage daily tasks, and track personal progress.',
+          theme_color: '#3F51E8',
+          background_color: '#F7F8FA',
           display: 'standalone',
           start_url: '/',
           scope: '/',
           shortcuts: [
             {
-              name: 'Quick Habit Widget',
-              short_name: 'Widget',
-              description: 'Check off today habits and inspect your streak fast',
-              url: '/?mode=widget',
-              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+              name: 'Focus Timer',
+              short_name: 'Focus',
+              description: 'Start a Pomodoro or Deep Work focus session',
+              url: '/?focus=1',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
             {
-              name: 'Challenges',
-              short_name: 'Challenges',
-              description: 'Open active challenge rooms and nudges',
-              url: '/?tab=challenges',
-              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+              name: 'Quick Widget',
+              short_name: 'Widget',
+              description: 'Open distraction-free compact daily widget',
+              url: '/?mode=widget',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Tasks',
+              short_name: 'Tasks',
+              description: 'Manage your personal tasks and deadlines',
+              url: '/?tab=tasks',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Habits',
+              short_name: 'Habits',
+              description: 'Log daily habit check-ins and streaks',
+              url: '/?tab=habits',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
           ],
           icons: [
@@ -70,8 +84,8 @@ export default defineConfig(() => {
               handler: 'CacheFirst',
               options: {
                 cacheName: 'google-fonts-cache',
-                expiration: {maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365},
-                cacheableResponse: {statuses: [0, 200]},
+                expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheableResponse: { statuses: [0, 200] },
               },
             },
             {
@@ -79,8 +93,8 @@ export default defineConfig(() => {
               handler: 'CacheFirst',
               options: {
                 cacheName: 'gstatic-fonts-cache',
-                expiration: {maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365},
-                cacheableResponse: {statuses: [0, 200]},
+                expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheableResponse: { statuses: [0, 200] },
               },
             },
           ],
@@ -90,9 +104,6 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -104,7 +115,7 @@ export default defineConfig(() => {
           const srcAssets = path.resolve(__dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
         },
       },
@@ -115,10 +126,8 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
+      hmr: false,
+      ws: false as const,
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

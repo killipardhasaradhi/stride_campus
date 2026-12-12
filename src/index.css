@@ -6,28 +6,35 @@
     --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     --font-body: "DM Sans", system-ui, -apple-system, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, monospace;
-    --sc-canvas: #F6F7F9;
+    --sc-canvas: #FAFBFD;
     --sc-surface: #FFFFFF;
-    --sc-surface-muted: #F0F2F5;
-    --sc-border: rgba(15, 23, 42, 0.09);
-    --sc-border-strong: rgba(15, 23, 42, 0.16);
+    --sc-surface-subtle: #F3F4F6;
+    --sc-surface-tint: #EFF6FF;
+    --sc-border: #E5E7EB;
+    --sc-text: #111827;
+    --sc-text-muted: #6B7280;
     --sc-accent: #2563EB;
+    --sc-accent-hover: #1D4ED8;
     color-scheme: light;
   }
 
   .dark {
-    --sc-canvas: #090B0E;
-    --sc-surface: #11141B;
-    --sc-surface-muted: #171B24;
+    --sc-canvas: #0C0E12;
+    --sc-surface: #14171F;
+    --sc-surface-subtle: #1B1F2A;
+    --sc-surface-tint: rgba(37, 99, 235, 0.14);
     --sc-border: rgba(255, 255, 255, 0.08);
-    --sc-border-strong: rgba(255, 255, 255, 0.14);
+    --sc-text: #F3F4F6;
+    --sc-text-muted: #9CA3AF;
     --sc-accent: #3B82F6;
+    --sc-accent-hover: #2563EB;
     color-scheme: dark;
   }
 
   html,
   body {
     background-color: var(--sc-canvas);
+    color: var(--sc-text);
     font-family: var(--font-body);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -41,6 +48,7 @@
   .font-display {
     font-family: var(--font-display);
     text-wrap: balance;
+    letter-spacing: -0.02em;
   }
 
   .font-mono,

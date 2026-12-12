@@ -55,23 +55,25 @@ export const AVATAR_FRAMES: AvatarFrameOption[] = [
   {
     id: 'cobalt',
     label: 'Cobalt Focus',
-    ringClass: 'ring-2 ring-blue-600 ring-offset-2 ring-offset-white dark:ring-offset-zinc-900',
-    unlockHint: 'Reach Level 2',
+    ringClass: 'ring-2 ring-[#2563EB] ring-offset-2 ring-offset-white dark:ring-offset-[#14171F]',
+    unlockHint: 'Reach Level 2 or unlock in Store',
     minLevel: 2,
+    rewardId: 'frame_cobalt',
   },
   {
     id: 'emerald',
     label: 'Emerald Streak Aura',
-    ringClass: 'ring-2 ring-emerald-500 ring-offset-2 ring-offset-white dark:ring-offset-zinc-900',
-    unlockHint: 'Reach 7-day best streak or Level 3',
+    ringClass: 'ring-2 ring-[#059669] ring-offset-2 ring-offset-white dark:ring-offset-[#14171F]',
+    unlockHint: '7-day streak, Level 3, or Store',
     minLevel: 3,
     minStreak: 7,
+    rewardId: 'frame_emerald',
   },
   {
     id: 'gold_crest',
     label: 'Golden Vanguard',
-    ringClass: 'ring-2 ring-amber-500 ring-offset-2 ring-offset-white dark:ring-offset-zinc-900',
-    unlockHint: 'Reach Level 5 or unlock in Rewards',
+    ringClass: 'ring-2 ring-amber-500 ring-offset-2 ring-offset-white dark:ring-offset-[#14171F]',
+    unlockHint: 'Level 5 or unlock in Store',
     minLevel: 5,
     rewardId: 'rw_avatar_theme_indigo',
   },
@@ -287,3 +289,57 @@ export const QUEST_CATALOG: QuestDefinition[] = [
     coinReward: 20,
   },
 ];
+
+export interface BuiltInStoreItem {
+  id: string;
+  kind: 'streak_freeze' | 'avatar_frame';
+  title: string;
+  description: string;
+  costCoins: number;
+  freezeAmount?: number;
+  frameId?: string;
+}
+
+export const BUILT_IN_STORE_ITEMS: BuiltInStoreItem[] = [
+  {
+    id: 'store_shield_1',
+    kind: 'streak_freeze',
+    title: 'Streak Freeze Shield (1x)',
+    description: 'Protect any habit streak on a busy exam day without breaking consistency.',
+    costCoins: 30,
+    freezeAmount: 1,
+  },
+  {
+    id: 'store_shield_2',
+    kind: 'streak_freeze',
+    title: 'Exam Week Shield Pack (2x)',
+    description: 'Stock 2 streak shields at a bundle discount for heavy assessment weeks.',
+    costCoins: 55,
+    freezeAmount: 2,
+  },
+  {
+    id: 'frame_cobalt',
+    kind: 'avatar_frame',
+    title: 'Cobalt Focus Frame',
+    description: 'Instant unlock for the Cobalt Focus avatar ring across squads & leagues.',
+    costCoins: 50,
+    frameId: 'cobalt',
+  },
+  {
+    id: 'frame_emerald',
+    kind: 'avatar_frame',
+    title: 'Emerald Streak Aura',
+    description: 'Unlock the Emerald ring immediately to showcase active habit momentum.',
+    costCoins: 80,
+    frameId: 'emerald',
+  },
+  {
+    id: 'rw_avatar_theme_indigo',
+    kind: 'avatar_frame',
+    title: 'Golden Vanguard Frame',
+    description: 'Prestigious amber-gold avatar border for top consistency achievers.',
+    costCoins: 120,
+    frameId: 'gold_crest',
+  },
+];
+

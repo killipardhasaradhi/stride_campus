@@ -221,6 +221,7 @@ export const CampusLeaguesView: React.FC<CampusLeaguesViewProps> = ({
       <Surface className="p-4 flex flex-wrap items-center justify-between gap-3">
         <SegmentedTabs<'colleges' | 'competitions' | 'leaderboards'>
           ariaLabel="Campus and League sections"
+          layoutId="campusLeaguesTabIndicator"
           value={tab}
           onChange={setTab}
           items={[

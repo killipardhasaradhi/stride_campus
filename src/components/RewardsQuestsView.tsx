@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, CheckCircle2, Coins, Gift, Lock, ShieldAlert, Sparkles, Target } from 'lucide-react';
+import { Award, CheckCircle2, Coins, Gift, Lock, Shield, ShieldAlert, Sparkles, Target } from 'lucide-react';
 import {
   RedemptionItem,
   RewardItem,
@@ -9,6 +9,8 @@ import {
 import {
   AVATAR_FRAMES,
   BADGE_CATALOG,
+  BUILT_IN_STORE_ITEMS,
+  BuiltInStoreItem,
   getPlayerCharacterTier,
   isAvatarFrameUnlocked,
   MASTER_CREST_IMAGE,
@@ -32,6 +34,7 @@ import {
   btnSecondary,
   subSurfaceClass,
 } from './ui/Primitives';
+import { useCelebration } from './ui/RewardAnimations';
 
 interface RewardsQuestsViewProps {
   profile: UserProfile;
@@ -42,6 +45,7 @@ interface RewardsQuestsViewProps {
   tasksCompletedCount?: number;
   joinedChallengesCount?: number;
   onRedeemReward: (reward: RewardItem) => Promise<void>;
+  onBuyStoreItem?: (item: BuiltInStoreItem) => Promise<void>;
   onEquipAvatarFrame?: (frameId: string) => Promise<void>;
   onClaimQuest?: (quest: QuestDefinition) => Promise<void>;
 }
@@ -55,11 +59,14 @@ export const RewardsQuestsView: React.FC<RewardsQuestsViewProps> = ({
   tasksCompletedCount = 0,
   joinedChallengesCount = 0,
   onRedeemReward,
+  onBuyStoreItem,
   onEquipAvatarFrame,
   onClaimQuest,
 }) => {
+  const { triggerBurst } = useCelebration();
   const [tab, setTab] = useState<'catalogue' | 'badges' | 'ledger'>('catalogue');
   const [sponsorFilter, setSponsorFilter] = useState<'all' | 'digital' | 'sponsored'>('all');
+  const [buyingId, setBuyingId] = useState<string | null>(null);
 
   const today = todayDateKey();
   const levelStats = xpProgressInCurrentLevel(profile.xp);
@@ -96,14 +103,15 @@ export const RewardsQuestsView: React.FC<RewardsQuestsViewProps> = ({
               size="lg"
             />
             <div className="min-w-0 space-y-1">
-              <p className="text-xs text-blue-500 font-medium tabular-nums">
+              <p className="text-xs text-[#2563EB] dark:text-[#60A5FA] font-medium tabular-nums">
                 {characterTier.rank} · Level {levelStats.level} ({XP_PER_LEVEL} XP/level · Daily cap{' '}
                 {DAILY_XP_CAP})
               </p>
-              <h2 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-white tabular-nums">
-                {profile.xp.toLocaleString()} XP · {profile.coins.toLocaleString()} Coins
+              <h2 className="text-xl font-bold tracking-tight text-[#111827] dark:text-[#F3F4F6] tabular-nums">
+                {profile.xp.toLocaleString()} XP · {profile.coins.toLocaleString()} Coins ·{' '}
+                {profile.streakFreezes || 0} Shields
               </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
                 {characterTier.nextRank}
               </p>
             </div>
@@ -111,6 +119,7 @@ export const RewardsQuestsView: React.FC<RewardsQuestsViewProps> = ({
 
           <SegmentedTabs<'catalogue' | 'badges' | 'ledger'>
             ariaLabel="Rewards sections"
+            layoutId="rewardsMainTabIndicator"
             value={tab}
             onChange={setTab}
             items={[
@@ -195,7 +204,14 @@ export const RewardsQuestsView: React.FC<RewardsQuestsViewProps> = ({
                       <button
                         type="button"
                         disabled={!ready || claimed}
-                        onClick={() => onClaimQuest(q)}
+                        onClick={async () => {
+                          await onClaimQuest(q);
+                          triggerBurst({
+                            kind: 'action',
+                            xpDelta: q.xpReward,
+                            coinsDelta: q.coinReward,
+                          });
+                        }}
                         className={
                           claimed
                             ? `${btnSecondary} w-full min-h-[36px] text-xs text-emerald-600 dark:text-emerald-400 border-emerald-500/30`
@@ -210,6 +226,77 @@ export const RewardsQuestsView: React.FC<RewardsQuestsViewProps> = ({
               })}
             </div>
           </Surface>
+
+          {/* Built-in Power-Ups & Avatar Frames Store */}
+          {onBuyStoreItem && (
+            <Surface className="p-5 space-y-4">
+              <SectionHeader
+                title="Streak Shields & Avatar Frames"
+                description={`Spend earned coins directly on Streak Shields (max 20) and cosmetic profile frames. You currently hold ${profile.streakFreezes || 0} shield(s).`}
+                right={<Shield className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />}
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {BUILT_IN_STORE_ITEMS.map((item) => {
+                  const canAfford = profile.coins >= item.costCoins;
+                  const alreadyOwned =
+                    item.kind === 'avatar_frame' &&
+                    (profile.unlockedItems || []).includes(item.id);
+                  const maxShields =
+                    item.kind === 'streak_freeze' && (profile.streakFreezes || 0) >= 20;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`p-4 flex flex-col justify-between gap-3 ${subSurfaceClass}`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                            {item.title}
+                          </span>
+                          <span className="font-mono font-semibold text-amber-600 dark:text-amber-400 shrink-0 tabular-nums">
+                            {item.costCoins}c
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed">
+                          {item.description}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!canAfford || alreadyOwned || maxShields || buyingId === item.id}
+                        onClick={async () => {
+                          setBuyingId(item.id);
+                          try {
+                            await onBuyStoreItem(item);
+                            triggerBurst({ kind: 'action' });
+                          } finally {
+                            setBuyingId(null);
+                          }
+                        }}
+                        className={
+                          alreadyOwned
+                            ? `${btnSecondary} w-full min-h-[36px] text-xs text-[#059669] dark:text-[#34D399]`
+                            : `${btnPrimary} w-full min-h-[36px] text-xs`
+                        }
+                      >
+                        {alreadyOwned
+                          ? 'Unlocked'
+                          : maxShields
+                          ? 'Shield Bag Full'
+                          : buyingId === item.id
+                          ? 'Processing...'
+                          : canAfford
+                          ? `Unlock (${item.costCoins} Coins)`
+                          : `Need ${item.costCoins - profile.coins}c more`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </Surface>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <div className="lg:col-span-7 space-y-3.5">

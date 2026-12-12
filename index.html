@@ -1,24 +1,24 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>StrideCampus — Student Habit &amp; Challenge Platform</title>
+    <title>StrideCampus — Student Habits, Tasks &amp; Progress</title>
     <meta
       name="description"
-      content="Student Habit & Challenge Platform combining one-time tasks, measurable habits, routines, social challenges, college communities, competitions, fair XP progression, and personal analytics."
+      content="Help students build consistent habits, manage their daily tasks, and track their personal progress."
     />
-    <meta property="og:title" content="StrideCampus — Student Habit & Challenge Platform" />
+    <meta property="og:title" content="StrideCampus — Student Habits, Tasks & Progress" />
     <meta
       property="og:description"
-      content="Student Habit & Challenge Platform combining one-time tasks, measurable habits, routines, social challenges, college communities, competitions, fair XP progression, and personal analytics."
+      content="Help students build consistent habits, manage their daily tasks, and track their personal progress."
     />
     <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#090B0E" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="theme-color" content="#2563EB" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="StrideCampus" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
@@ -27,21 +27,23 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
     <script>
       try {
-        var savedTheme = localStorage.getItem('stridecampus_theme');
-        if (savedTheme === 'light') {
-          document.documentElement.classList.remove('dark');
-        } else {
+        var saved = localStorage.getItem('stridecampus_theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var shouldBeDark = saved === 'dark' || (saved === 'system' && prefersDark);
+        if (shouldBeDark) {
           document.documentElement.classList.add('dark');
+        } else {
+          document.documentElement.classList.remove('dark');
         }
       } catch (e) {}
     </script>
   </head>
-  <body class="bg-[#F6F7F9] text-zinc-900 antialiased dark:bg-[#090B0E] dark:text-zinc-100">
+  <body class="bg-[#FAFBFD] text-[#111827] antialiased dark:bg-[#0C0E12] dark:text-[#F3F4F6]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
